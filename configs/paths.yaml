@@ -1,0 +1,14 @@
+# Local paths. Text sources are safe to read; anything marked GATED needs the DUA row at "yes".
+text:
+  indo_noloc: "E:/Research/VLM-CXR 2026/VinDr-CXR-VQA Translation/data/final/VinDR_CXR_VQA_id_train_curated_noloc.parquet"
+  indo_grounded: "E:/Research/VLM-CXR 2026/VinDr-CXR-VQA Translation/data/final/VinDR_CXR_VQA_id_train_curated.parquet"
+  bilingual_raw: "E:/Research/VLM-CXR 2026/VinDr-CXR-VQA Translation/data/raw/VinDR_CXR_VQA_id_train.parquet"
+  hf_cache_noloc: "C:/Users/softcase/.cache/huggingface/hub/datasets--Softcase--Indo-CXR-VQA/snapshots/a673255619541d9426e3da937840061d3d666d38/data/noloc/train-00000-of-00001.parquet"
+  earlier_qwen_split_dir: "E:/Research/VLM-CXR 2026/Qwen 2B FT/data"
+gated:
+  annotations_train_csv: "E:/Research/VLM-CXR 2026/VinDr-CXR-VQA Translation/data/raw/annotations_train.csv"
+  image_labels_train_csv: null   # not found on this computer
+  dicom_dirs:
+    - "E:/Research/VLM-CXR 2026/dataset/Indo-CXR-VQA-dicom/part1"
+    - "E:/Research/VLM-CXR 2026/dataset/Indo-CXR-VQA-dicom/part2"
+  official_test_dir: null        # not found on this computer

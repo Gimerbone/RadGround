@@ -1,0 +1,312 @@
+{
+ "size": {
+  "rows": 27991,
+  "images": 6115,
+  "positive_images": 4115,
+  "negative_images": 2000,
+  "exact_duplicate_rows": 59,
+  "duplicate_keys": 59
+ },
+ "1_shortcut": {
+  "negative_rows": 12000,
+  "images_with_both_kinds": 0,
+  "answers_starting_tidak_on_abnormal_images": 0
+ },
+ "2_templates": {
+  "How_many": {
+   "positive": 1,
+   "negative": 3,
+   "shared": 1,
+   "rows_whose_template_occurs_on_one_side_only": 0.2839974699557243
+  },
+  "Is_there": {
+   "positive": 3,
+   "negative": 3,
+   "shared": 1,
+   "rows_whose_template_occurs_on_one_side_only": 0.3721318314559866
+  },
+  "What": {
+   "positive": 1,
+   "negative": 3,
+   "shared": 1,
+   "rows_whose_template_occurs_on_one_side_only": 0.27766135792120705
+  },
+  "Where": {
+   "positive": 3,
+   "negative": 3,
+   "shared": 0,
+   "rows_whose_template_occurs_on_one_side_only": 1.0
+  },
+  "Which": {
+   "positive": 1,
+   "negative": 3,
+   "shared": 1,
+   "rows_whose_template_occurs_on_one_side_only": 0.28622729193071395
+  },
+  "Yes_No": {
+   "positive": 2,
+   "negative": 3,
+   "shared": 1,
+   "rows_whose_template_occurs_on_one_side_only": 0.28831498729889926
+  }
+ },
+ "2_leak": {
+  "Is_there+Yes_No": {
+   "question": {
+    "n": 9518,
+    "majority_accuracy": 0.5797436436226098,
+    "accuracy": 0.8937802059256146,
+    "balanced_accuracy": 0.8816372779992752
+   },
+   "wording only": {
+    "n": 9518,
+    "majority_accuracy": 0.5797436436226098,
+    "accuracy": 0.8608951460390838,
+    "balanced_accuracy": 0.8345
+   },
+   "finding name only": {
+    "n": 9518,
+    "majority_accuracy": 0.5797436436226098,
+    "accuracy": 0.7249422147509981,
+    "balanced_accuracy": 0.7082034704603117
+   }
+  },
+  "all types": {
+   "question": {
+    "n": 27991,
+    "majority_accuracy": 0.571290772033868,
+    "accuracy": 0.8936086599264049,
+    "balanced_accuracy": 0.8781108722614803
+   },
+   "wording only": {
+    "n": 27991,
+    "majority_accuracy": 0.571290772033868,
+    "accuracy": 0.8822121396163053,
+    "balanced_accuracy": 0.862625
+   }
+  }
+ },
+ "2_yes_share_by_asked_finding": {
+  "Aortic enlargement": [
+   0.652,
+   853
+  ],
+  "Atelectasis": [
+   0.032,
+   283
+  ],
+  "Calcification": [
+   0.582,
+   765
+  ],
+  "Cardiomegaly": [
+   0.841,
+   1842
+  ],
+  "Consolidation": [
+   0.057,
+   300
+  ],
+  "ILD": [
+   0.179,
+   375
+  ],
+  "Infiltration": [
+   0.251,
+   370
+  ],
+  "Lung Opacity": [
+   0.742,
+   987
+  ],
+  "Nodule/Mass": [
+   0.212,
+   368
+  ],
+  "Other lesion": [
+   0.447,
+   483
+  ],
+  "Pleural effusion": [
+   0.705,
+   1014
+  ],
+  "Pleural thickening": [
+   0.354,
+   438
+  ],
+  "Pneumothorax": [
+   0.283,
+   346
+  ],
+  "Pulmonary fibrosis": [
+   0.719,
+   1094
+  ]
+ },
+ "3_how_many": {
+  "stated_count_en": {
+   "1": 116,
+   "2": 503,
+   "3": 1135,
+   "none": 989
+  },
+  "stated_count_id": {
+   "1": 1105,
+   "2": 503,
+   "3": 1135
+  },
+  "named_findings_en": {
+   "0": 60,
+   "1": 1106,
+   "2": 502,
+   "3": 1075
+  },
+  "named_findings_id": {
+   "0": 59,
+   "1": 1106,
+   "2": 502,
+   "3": 1076
+  }
+ },
+ "4_single_finding": {
+  "distinct_gt_finding_per_image": {
+   "1": 4115
+  },
+  "distinct_gt_location_per_image": {
+   "1": 4115
+  },
+  "images_whose_text_names_other_findings": 0.7946537059538274,
+  "what_which_rows_naming_fewer_than_the_image_text": {
+   "What": 0.5674603174603174,
+   "Which": 0.7136064374542794
+  },
+  "what_which_findings_named": {
+   "What": {
+    "0": 59,
+    "1": 1354,
+    "2": 765,
+    "3": 540,
+    "4": 52,
+    "5": 2
+   },
+   "Which": {
+    "0": 679,
+    "1": 1081,
+    "2": 790,
+    "3": 184
+   }
+  }
+ },
+ "5_classes": {
+  "Aortic enlargement": {
+   "images": 428,
+   "rows": 1646
+  },
+  "Atelectasis": {
+   "images": 6,
+   "rows": 21
+  },
+  "Calcification": {
+   "images": 328,
+   "rows": 1261
+  },
+  "Cardiomegaly": {
+   "images": 1165,
+   "rows": 4622
+  },
+  "Consolidation": {
+   "images": 12,
+   "rows": 49
+  },
+  "ILD": {
+   "images": 47,
+   "rows": 182
+  },
+  "Infiltration": {
+   "images": 80,
+   "rows": 292
+  },
+  "Lung Opacity": {
+   "images": 547,
+   "rows": 2183
+  },
+  "Nodule/Mass": {
+   "images": 54,
+   "rows": 205
+  },
+  "Other lesion": {
+   "images": 148,
+   "rows": 588
+  },
+  "Pleural effusion": {
+   "images": 533,
+   "rows": 2022
+  },
+  "Pleural thickening": {
+   "images": 120,
+   "rows": 445
+  },
+  "Pneumothorax": {
+   "images": 69,
+   "rows": 278
+  },
+  "Pulmonary fibrosis": {
+   "images": 578,
+   "rows": 2197
+  }
+ },
+ "6_coordinates": {
+  "unparsed": 0,
+  "inverted": 0,
+  "max_x": 2973.0,
+  "max_y": 3311.0,
+  "share_with_a_value_over_1000": 0.9499392466585662
+ },
+ "7_join": {
+  "indonesian_rows": 15932,
+  "matched_to_english": 15932,
+  "same_finding": 1.0,
+  "same_box": 1.0,
+  "english_rows_without_indonesian": {
+   "Where": 545
+  },
+  "one_sided_english_answers": 2356,
+  "indonesian_keeps_the_side": 0.9987266553480475,
+  "indonesian_flips_the_side": 0,
+  "indonesian_drops_the_side": 1,
+  "same_findings_named": 0.9811699723826262
+ },
+ "8_side_convention": {
+  "Where": {
+   "rows": 648,
+   "median_x_when_text_says_right": 1358.25,
+   "median_x_when_text_says_left": 1164.5,
+   "auc_x_predicts_left": 0.37855643656716415
+  },
+  "Which": {
+   "rows": 1491,
+   "median_x_when_text_says_right": 833.0,
+   "median_x_when_text_says_left": 1479.0,
+   "auc_x_predicts_left": 0.7496487455197133
+  }
+ },
+ "8_clear_boxes": {
+  "Where": {
+   "side_rows": 277,
+   "names_patient_side": 0.3935018050541516,
+   "height_rows": 427,
+   "names_right_height": 0.6463700234192038
+  },
+  "Which": {
+   "side_rows": 726,
+   "names_patient_side": 0.743801652892562,
+   "height_rows": 132,
+   "names_right_height": 0.7878787878787878
+  },
+  "images_with_both_all": 304,
+  "contradicting_all": 239,
+  "images_with_both_clear_boxes": 131,
+  "contradicting_clear_boxes": 99
+ }
+}
