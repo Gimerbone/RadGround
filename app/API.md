@@ -1,91 +1,115 @@
-# HTTP interface between the app and the local service (proposal)
+# Interface between the app and the local service
 
-`docs/HANDOFF.md`, Phase 6, fixes `POST /analyze` (contracts A, B and C in one response) and
-`GET /health` (with model versions). The rest is a proposal: the field names around the
-contracts, `/render`, and the rules below. The app side is `src/lib/http.ts` and
-`src/lib/contracts.ts`.
+The service is `src/cxr/api` (Python). The app side is `app/src/lib`. Everything stays on this computer.
 
-## POST /analyze
+## Start and stop
 
-Request: `multipart/form-data`
+The app starts the service itself:
 
-| Field | Content |
-|---|---|
-| `image` | The file as the user opened it: PNG, JPEG or DICOM. Decide the type from the content. The file name is always `image`, because real names can identify a patient |
-| `question` | Text, at most 500 characters |
-
-Response 200: `application/json`
-
-```json
-{
-  "detector": {
-    "image_id": "any string",
-    "width": 2336,
-    "height": 2836,
-    "midline_px": 1190.5,
-    "findings": [
-      {"id": "F1", "label": "Pleural effusion", "score": 0.81,
-       "box_xyxy_px": [312, 1804, 905, 2410], "side": "kanan", "zone": "bawah"}
-    ]
-  },
-  "vlm": {"status": "ada", "jawaban": "Ya, ...", "alasan": "...", "temuan_id": ["F1", "F9"]},
-  "checked": {
-    "state": "ok",
-    "answer": {"status": "ada", "jawaban": "Ya, ...", "alasan": "...", "temuan_id": ["F1"]},
-    "boxes": [
-      {"id": "F1", "label": "Pleural effusion", "score": 0.81,
-       "box_xyxy_px": [312, 1804, 905, 2410], "side": "kanan", "zone": "bawah"}
-    ],
-    "flag": null,
-    "flag_reason": null,
-    "dropped_ids": ["F9"],
-    "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
-  }
-}
+```
+<repo>/.venv/Scripts/python.exe -m cxr.api --port 0
 ```
 
-- `detector` is `DetectorOutput`, already cut at the operating threshold: the same object that
-  was given to the model and the checker. The app lists every finding in it.
-- `vlm` is `VlmAnswer` as parsed, before the checker. It is `null` when both tries were invalid.
-  Then `checked.state` is `"error"`, with status 200: the detector result is still shown.
-- `checked` is `CheckedAnswer`.
-- Use `model_dump(mode="json")` without rounding. The app recomputes `side` and `zone` from the box,
-  as `DetectorOutput` does, so a rounded box can fail the check.
+- Environment: `CXR_TOKEN`, a random secret made by the app at every start.
+- The service writes exactly one line to stdout when it is ready: `{"port": 51234}`. Logs go to stderr and
+  hold no image, file name, tag, question or answer.
+- The service ends when its stdin closes, so it cannot outlive the app.
+- Models load on first use. `/health`, `/study` and `/render` never wait for them.
 
-The app refuses the whole response, and says so, if a field is missing, unknown or invalid, if
-the parts contradict each other, or if `width` and `height` differ from the picture on screen.
+## Rules for every request
 
-### Which pixels
+- Header `X-CXR-Token` must equal `CXR_TOKEN`, else 401. `OPTIONS` needs no token.
+- `Host` must be `127.0.0.1` or `localhost` with the service's port, else 403.
+- `Origin`, when present, must be `http://tauri.localhost`, `tauri://localhost` or `http://127.0.0.1:1420`, else 403.
+- Files are `multipart/form-data`, field `image`, file name always `image`: real names can identify a patient.
+  At most 200 MB. The type is decided from the content.
+- Errors are `{"code": "...", "message": "..."}`, message in Indonesian and safe to show.
 
-"Original pixels" are those of the picture **after** its EXIF orientation is applied, since that
-is what the window draws. In Pillow, call `ImageOps.exif_transpose` first. The size check catches a
-missed quarter turn, but not a half turn or a mirrored picture.
+| Status | code | Meaning |
+|---|---|---|
+| 401 / 403 | `forbidden` | Wrong token, host or origin |
+| 404 | `not_found` | No saved review |
+| 409 | `conflict` | A newer revision exists. Body also holds `current`, the stored review |
+| 413 | `too_large` | Over 200 MB |
+| 415 | `not_an_image` | Not PNG, JPEG or DICOM, or broken |
+| 422 | `unsupported_image` / `invalid` | A DICOM without one greyscale picture / a request that breaks the contract |
+| 503 | `no_model` | This model is not installed or trained yet |
 
-## POST /render
-
-For DICOM only, which a web view cannot draw. Request: `multipart/form-data` with `image`.
-Response 200: `image/png`, 8-bit, with the same width and height that `/analyze` reports for that
-file, not resized or cropped. The app shows this PNG and still sends the DICOM to `/analyze`.
+"Original pixels" are those of the DICOM pixel matrix, or of a PNG/JPEG **after** its EXIF orientation.
 
 ## GET /health
 
 ```json
-{"status": "ok", "models": {"detector": "name and version", "vlm": "name and version"}}
+{"status": "ok", "models": {"detector": null, "vlm": null}}
 ```
 
-## Errors
+A model is a name with version, or `null` while there is none.
 
-Any 4xx is shown as "the service refused this image or question", any 5xx as "the service failed".
-The body is not shown. Suggested: 413 too large, 415 not an image, 422 invalid question.
-Redirects are refused. The app waits 5 minutes for `/analyze`, 1 minute for `/render`, 5 seconds for
-`/health`. If the user cancels, the connection closes.
+## POST /study
 
-## Rules for the service
+Reads one file. Fast, no model.
 
-- Listen on `127.0.0.1` only, never `0.0.0.0`.
-- CORS: allow the origin `http://tauri.localhost` (the desktop app on Windows), and
-  `http://127.0.0.1:1420` during development. Never `*`: any website open in a browser on this
-  computer could then read answers.
-- CORS does not stop another website from *sending* a form. Refuse a request whose `Origin` is not on
-  that list, and one whose `Host` is not `127.0.0.1` or `localhost` with the right port.
-- Do not write images, questions or answers to logs or disk.
+```json
+{
+  "study_id": "64 hex characters: SHA-256 of the file",
+  "kind": "dicom",
+  "width": 2336, "height": 2836,
+  "midline_px": 1190.5,
+  "warnings": ["Foto ini tampaknya bukan tampak depan (ViewPosition: LL)."],
+  "tag_groups": [
+    {"title": "Pasien", "tags": [{"tag": "(0010,0010)", "name": "Nama", "value": "..."}]}
+  ],
+  "all_tags": [{"tag": "(0008,0060)", "name": "Modality", "value": "DX"}],
+  "review": null
+}
+```
+
+- `kind` is `dicom`, `png` or `jpeg`. For the last two both tag lists are empty.
+- `tag_groups` holds the useful tags with Indonesian names and readable values, empty ones left out: Pasien,
+  Pemeriksaan, Gambar, Alat. `all_tags` is the full header without binary values, long values cut at 200 characters.
+- **Tags may identify the patient.** Show them only when asked, never store them.
+- `review` is the latest saved review of this file, or `null`.
+
+## POST /render
+
+`image` -> `image/png`, 8-bit greyscale, `width` x `height` as in `/study`. For every kind.
+
+## POST /detect
+
+`image` -> `DetectorOutput` (contract A). 503 `no_model` until the detector is trained.
+
+## POST /analyze
+
+`image` and `question` (1 to 500 characters) -> contracts A, B and C together:
+`{"detector": DetectorOutput, "vlm": VlmAnswer | null, "checked": CheckedAnswer}`. 503 `no_model` until both models exist.
+`vlm` is `null` when the model gave no valid answer twice; `checked.state` is then `"error"`. Numbers are not
+rounded: the app recomputes `side` and `zone` from the box.
+
+## Reviews: the doctor's version
+
+`GET /reviews/{study_id}` -> `Review`. `PUT /reviews/{study_id}` with a `ReviewInput` -> the stored `Review`.
+
+```json
+{
+  "base_revision": 0,
+  "width": 2336, "height": 2836, "midline_px": 1190.5,
+  "status": "draft",
+  "reviewer": "dr. A",
+  "note": "free text",
+  "findings": [
+    {"id": "D1", "label": "Pleural effusion", "box_xyxy_px": [312, 1804, 905, 2410],
+     "side": "kanan", "zone": "bawah", "note": "", "ai_id": "F1"}
+  ],
+  "ai": null
+}
+```
+
+- That is `ReviewInput`. `Review` is the same without `base_revision`, plus `study_id`, `revision` (from 1) and
+  `saved_at` (UTC, ISO 8601).
+- `base_revision` is the revision the edit started from, 0 for none. If it is not the latest: 409.
+- `status`: `draft` or `final`. `reviewer` up to 100 characters, required when `final`. Notes up to 4,000.
+- `findings`: the doctor's full list. `id` is `D1`, `D2`, ... `label` is one of the 14 findings. `ai_id` is the detector
+  finding it came from, or `null` when the doctor drew it. A detector finding that no entry points to was rejected.
+  No findings at all is a valid result: a normal X-ray.
+- `ai`: the untouched `DetectorOutput` the doctor started from, or `null`. Kept so that both versions can be compared.
+- Every save is a new file. Nothing is ever overwritten or deleted by the service.
