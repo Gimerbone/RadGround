@@ -138,6 +138,11 @@ export const ReviewFindingSchema = v.strictObject({
   ai_id: v.nullable(FindingSchema.entries.id),
 });
 
+const time = v.pipe(
+  v.string(),
+  v.check((text) => !Number.isNaN(Date.parse(text)), 'not a time'),
+);
+
 const studyId = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
 
 /** The doctor's version, as the service stores it. */
@@ -145,7 +150,7 @@ export const ReviewSchema = v.pipe(
   v.strictObject({
     study_id: studyId,
     revision: size,
-    saved_at: v.pipe(v.string(), v.check((text) => !Number.isNaN(Date.parse(text)), 'not a time')),
+    saved_at: time,
     width: size,
     height: size,
     midline_px: v.nullable(finite),
@@ -174,6 +179,22 @@ export const ReviewSchema = v.pipe(
   v.check(
     (r) => r.findings.every((f) => f.ai_id === null || r.ai?.findings.some((source) => source.id === f.ai_id)),
     'ai_id points to nothing',
+  ),
+);
+
+export const LEVELS = ['high', 'medium', 'low'] as const;
+
+/** What the doctor calls urgent. Only orders the list of a batch. */
+export const PrioritiesSchema = v.pipe(
+  v.strictObject({
+    revision: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    saved_at: v.nullable(time),
+    set_by: v.pipe(v.string(), v.maxLength(REVIEWER_LIMIT)),
+    levels: v.record(v.picklist(FINDINGS), v.picklist(LEVELS)),
+  }),
+  v.check(
+    (p) => (p.revision === 0 ? p.saved_at === null && Object.keys(p.levels).length === 0 : p.saved_at !== null && p.set_by.trim() !== ''),
+    'saved priorities need a time and a name',
   ),
 );
 
@@ -222,4 +243,8 @@ export type Health = v.InferOutput<typeof HealthSchema>;
 export type Tag = v.InferOutput<typeof TagSchema>;
 export type Study = v.InferOutput<typeof StudySchema>;
 export type Review = v.InferOutput<typeof ReviewSchema>;
+export type Level = (typeof LEVELS)[number];
+export type Levels = Partial<Record<Label, Level>>;
+export type Priorities = v.InferOutput<typeof PrioritiesSchema>;
+export type PrioritiesInput = Pick<Priorities, 'set_by' | 'levels'> & { base_revision: number };
 export type ReviewInput = Omit<Review, 'study_id' | 'revision' | 'saved_at'> & { base_revision: number };

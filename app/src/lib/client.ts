@@ -6,6 +6,8 @@ import {
   type DetectorOutput,
   type ERROR_CODES,
   type Health,
+  type Priorities,
+  type PrioritiesInput,
   type Review,
   type ReviewInput,
   type Study,
@@ -21,6 +23,12 @@ export interface CxrClient {
   saveReview(study: Study, input: ReviewInput, signal?: AbortSignal): Promise<Review>;
 }
 
+/** The real service. The demo has no batch, so it does not need the rest. */
+export interface ServiceClient extends CxrClient {
+  priorities(signal?: AbortSignal): Promise<Priorities>;
+  savePriorities(input: PrioritiesInput, signal?: AbortSignal): Promise<Priorities>;
+}
+
 export type ErrorKind = (typeof ERROR_CODES)[number] | 'server' | 'unreachable' | 'timeout' | 'bad_response';
 
 /** Used when the service did not send its own message. */
@@ -31,7 +39,7 @@ const MESSAGES: Record<ErrorKind, string> = {
   server: 'Layanan mengalami kesalahan. Coba lagi, atau jalankan ulang layanan.',
   forbidden: 'Layanan menolak aplikasi ini. Jalankan ulang layanan.',
   not_found: 'Belum ada tinjauan tersimpan untuk foto ini.',
-  conflict: 'Ada tinjauan yang lebih baru untuk foto ini.',
+  conflict: 'Ada versi yang lebih baru.',
   too_large: 'Berkas lebih besar dari 200 MB. Pilih berkas yang lebih kecil.',
   not_an_image: 'Berkas ini bukan DICOM, PNG, atau JPEG yang dapat dibaca. Pilih berkas lain.',
   unsupported_image: 'DICOM ini tidak berisi satu foto hitam-putih. Pilih berkas lain.',
@@ -44,8 +52,8 @@ export class ServiceError extends Error {
     readonly kind: ErrorKind,
     readonly detail = '',
     message = MESSAGES[kind],
-    /** The stored review, for a conflict. */
-    readonly current: Review | null = null,
+    /** What is stored, for a conflict. */
+    readonly current: Review | Priorities | null = null,
   ) {
     super(message);
     this.name = 'ServiceError';

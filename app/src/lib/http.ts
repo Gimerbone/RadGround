@@ -1,6 +1,6 @@
 import * as v from 'valibot';
-import { checkAnalysis, checkDetector, parse, ServiceError, type CxrClient } from './client';
-import { ErrorSchema, FILE_LIMIT, HealthSchema, ReviewSchema, StudySchema } from './contracts';
+import { checkAnalysis, checkDetector, parse, ServiceError, type ServiceClient } from './client';
+import { ErrorSchema, FILE_LIMIT, HealthSchema, PrioritiesSchema, ReviewSchema, StudySchema, type Priorities, type Review } from './contracts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 const SECOND = 1000;
@@ -19,7 +19,7 @@ export function parseBaseUrl(text: string): string | null {
   return url.protocol === 'http:' && LOOPBACK.has(url.hostname) && plain ? url.origin : null;
 }
 
-export function createHttpClient(baseUrl: string, token: string): CxrClient {
+export function createHttpClient(baseUrl: string, token: string): ServiceClient {
   const origin = parseBaseUrl(baseUrl);
   if (!origin) throw new Error('only http://127.0.0.1 and http://localhost are allowed');
 
@@ -29,6 +29,7 @@ export function createHttpClient(baseUrl: string, token: string): CxrClient {
     signal: AbortSignal | undefined,
     init: RequestInit,
     read: (response: Response) => Promise<T>,
+    stored?: StoredSchema,
   ): Promise<T> {
     const timeout = AbortSignal.timeout(seconds * SECOND);
     try {
@@ -41,7 +42,7 @@ export function createHttpClient(baseUrl: string, token: string): CxrClient {
         cache: 'no-store',
         referrerPolicy: 'no-referrer',
       });
-      if (!response.ok) throw await readError(response, path);
+      if (!response.ok) throw await readError(response, path, stored);
       return await read(response);
     } catch (error) {
       if (error instanceof ServiceError) throw error;
@@ -63,6 +64,9 @@ export function createHttpClient(baseUrl: string, token: string): CxrClient {
     return { method: 'POST', body };
   }
 
+  const put = (path: string, input: object, signal: AbortSignal | undefined, stored: StoredSchema) =>
+    call(path, TIMEOUT.save, signal, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }, json, stored);
+
   return {
     health: async (signal) => parse(HealthSchema, await call('/health', TIMEOUT.health, signal, {}, json), '/health'),
 
@@ -80,24 +84,33 @@ export function createHttpClient(baseUrl: string, token: string): CxrClient {
       checkAnalysis(await call('/analyze', TIMEOUT.model, signal, form(file, question), json), study),
 
     async saveReview(study, input, signal) {
-      const path = `/reviews/${study.study_id}`;
-      const init = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) };
-      const review = parse(ReviewSchema, await call(path, TIMEOUT.save, signal, init, json), '/reviews');
+      const review = parse(ReviewSchema, await put(`/reviews/${study.study_id}`, input, signal, ReviewSchema), '/reviews');
       if (review.study_id !== study.study_id || review.revision <= input.base_revision) {
         throw new ServiceError('bad_response', '/reviews: tinjauan lain');
       }
       return review;
     },
+
+    priorities: async (signal) => parse(PrioritiesSchema, await call('/priorities', TIMEOUT.health, signal, {}, json), '/priorities'),
+
+    async savePriorities(input, signal) {
+      const priorities = parse(PrioritiesSchema, await put('/priorities', input, signal, PrioritiesSchema), '/priorities');
+      if (priorities.revision <= input.base_revision) throw new ServiceError('bad_response', '/priorities: versi lain');
+      return priorities;
+    },
   };
 }
 
-async function readError(response: Response, path: string): Promise<ServiceError> {
+/** What a conflict brings along. */
+type StoredSchema = v.GenericSchema<unknown, Review | Priorities>;
+
+async function readError(response: Response, path: string, stored?: StoredSchema): Promise<ServiceError> {
   const detail = `HTTP ${response.status} ${path.replace(/[0-9a-f]{64}/, '...')}`;
   const body: unknown = await response.json().catch(() => null);
   const known = v.safeParse(ErrorSchema, body);
   if (!known.success) return new ServiceError(response.status < 500 ? 'invalid' : 'server', detail);
   const { code, message } = known.output;
-  if (code !== 'conflict') return new ServiceError(code, detail, message);
-  const current = parse(ReviewSchema, (body as { current?: unknown }).current, '409 current');
+  if (code !== 'conflict' || !stored) return new ServiceError(code, detail, message);
+  const current = parse(stored, (body as { current?: unknown }).current, '409 current');
   return new ServiceError('conflict', detail, message, current);
 }

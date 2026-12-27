@@ -1,0 +1,94 @@
+/** One picture of a batch, and the order in which the list shows them. No side effects. */
+import type { DetectorOutput, Label, Level, Levels, Review } from './contracts';
+
+export interface Case {
+  /** Its place in the file order, from 1. Also its name on screen: file names can identify a patient. */
+  readonly number: number;
+  readonly file: File;
+  readonly path: string;
+  readonly state: 'waiting' | 'checking' | 'done' | 'failed';
+  /** Why it failed. */
+  readonly problem: string;
+  /** Trying again may help. */
+  readonly retry: boolean;
+  readonly studyId: string | null;
+  readonly warnings: readonly string[];
+  /** The AI's result. null: there is none (yet). */
+  readonly ai: DetectorOutput | null;
+  readonly review: { readonly status: Review['status']; readonly labels: readonly Label[] } | null;
+}
+
+export type Filter = 'all' | 'open' | 'final' | 'check';
+
+/** The file could not be read or checked, or its header says that the AI's result may not count. */
+export const needsCheck = (c: Case): boolean => c.state === 'failed' || c.warnings.length > 0;
+
+export const isFinal = (c: Case): boolean => c.review?.status === 'final';
+
+export const FITS: Record<Filter, (c: Case) => boolean> = {
+  all: () => true,
+  open: (c) => !isFinal(c),
+  final: isFinal,
+  check: (c) => needsCheck(c) && !isFinal(c),
+};
+
+export const topScore = (c: Case): number | null => (c.ai?.findings.length ? Math.max(...c.ai.findings.map((f) => f.score)) : null);
+
+/** A finding without a level stands between medium and low, so forgetting one does not bury it. */
+const LEVEL_RANK = { high: 3, medium: 2, low: 0 } as const;
+const NO_LEVEL_RANK = 1;
+const rankOf = (level: Level | undefined) => (level ? LEVEL_RANK[level] : NO_LEVEL_RANK);
+
+/** The level that decides the place of this case, if the doctor gave one. */
+export function topLevel(c: Case, levels: Levels): Level | undefined {
+  const all = (c.ai?.findings ?? []).map((f) => levels[f.label]);
+  return all.reduce((best, level) => (rankOf(level) > rankOf(best) ? level : best), all[0]);
+}
+
+/** Needs a check; the AI found something; not checked by the AI; the AI found nothing. */
+const groupOf = (c: Case) => (needsCheck(c) ? 0 : c.ai === null ? 2 : c.ai.findings.length ? 1 : 3);
+
+/**
+ * The numbers in reading order. It uses only what the file and the AI say, not the doctor's
+ * review, so a case does not move because it was saved.
+ */
+export function rank(cases: readonly Case[], levels: Levels): number[] {
+  const keys = cases.map((c) => ({
+    number: c.number,
+    key: [
+      groupOf(c),
+      c.state === 'failed' ? 0 : 1,
+      c.ai?.findings.length ? -rankOf(topLevel(c, levels)) : 0,
+      -(topScore(c) ?? 0),
+      c.number,
+    ],
+  }));
+  return keys.sort((a, b) => a.key.reduce((sum, value, i) => sum || value - b.key[i]!, 0)).map((k) => k.number);
+}
+
+export interface Layout {
+  readonly order: readonly number[];
+  /** This many rows from the top stand under "needs a check". */
+  readonly checks: number;
+}
+
+/** The new order. The open case keeps its place in the list, so nothing moves under the doctor's hand. */
+export function arrange(cases: readonly Case[], levels: Levels, shown: Layout, open: number | null): Layout {
+  const order = rank(cases, levels);
+  const at = open === null ? -1 : shown.order.indexOf(open);
+  if (at >= 0) {
+    order.splice(order.indexOf(open!), 1);
+    order.splice(at, 0, open!);
+  }
+  const checks = new Set(cases.filter(needsCheck).map((c) => c.number));
+  // The open case may stand between two groups. It then belongs to the one around it.
+  return { order, checks: 1 + order.findLastIndex((n) => checks.has(n) && (n !== open || at <= checks.size)) };
+}
+
+export const sameLayout = (a: Layout, b: Layout): boolean => a.checks === b.checks && a.order.every((n, i) => n === b.order[i]);
+
+/** Each finding name once, the highest score first. */
+export function topLabels(c: Case): Label[] {
+  const byScore = [...(c.ai?.findings ?? [])].sort((a, b) => b.score - a.score);
+  return [...new Set(byScore.map((f) => f.label))];
+}
