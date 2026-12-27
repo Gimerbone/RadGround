@@ -1,10 +1,12 @@
 """Contract C: does MedGemma's answer agree with the detector? Plain code, no model.
 
-Two cases go beyond the table in the handoff (see docs/decisions.md):
+These cases go beyond the table in the handoff (see docs/decisions.md):
 
 * The answer is ``ada`` without a usable citation although the detector DID find the class.
   "lokasi tidak ditemukan detektor" would be false there, so the flag is "perlu ditinjau".
-* The answer names one side and every cited box is on the other side: "perlu ditinjau".
+* The answer or its reason names one side and every cited box is on the other side, or
+  "atas" when every cited box is "bawah" and the reverse: "perlu ditinjau".
+* The answer or its reason names a finding that no cited box shows: "perlu ditinjau".
 """
 
 from __future__ import annotations
@@ -26,7 +28,9 @@ Reason = Literal[
     "not_located",
     "not_cited",
     "detector_disagrees",
+    "finding_mismatch",
     "side_mismatch",
+    "zone_mismatch",
     "model_unsure",
 ]
 
@@ -45,8 +49,46 @@ class CheckedAnswer(BaseModel):
     disclaimer: str = DISCLAIMER
 
 
-def _named_sides(text: str) -> set[str]:
-    return {s for s in ("kanan", "kiri") if re.search(rf"\b{s}\b", text, re.IGNORECASE)}
+_CLAUSE = re.compile(r"[.;,]|\b(?:tetapi|tapi|namun|but)\b", re.IGNORECASE)
+_NEGATION = re.compile(r"\b(?:tidak|tanpa|bukan|no|not|without)\b", re.IGNORECASE)
+
+
+def _claimed_findings(text: str) -> set[str]:
+    """Findings a text says are there. Clauses with a negation are left out."""
+    return {
+        label
+        for clause in _CLAUSE.split(text)
+        if not _NEGATION.search(clause)
+        for label in mentioned_findings(clause)
+    }
+
+
+def _named(words: tuple[str, str], text: str) -> set[str]:
+    return {w for w in words if re.search(rf"\b{w}\b", text, re.IGNORECASE)}
+
+
+def _contradicted(words: tuple[str, str], texts: tuple[str, ...], actual: set[str]) -> bool:
+    """One text names exactly one of the two words and every box says the other.
+
+    "tengah" borders on both, so it contradicts neither.
+    """
+    return any(
+        len(named := _named(words, text)) == 1 and not actual & (named | {"tengah"})
+        for text in texts
+    )
+
+
+def _mismatch(answer: VlmAnswer, cited: list[Finding]) -> Reason | None:
+    """Does what the text says fit the boxes it cites? The most serious problem first."""
+    texts = (answer.jawaban, answer.alasan)
+    claimed = set().union(*map(_claimed_findings, texts))
+    if claimed - {f.label for f in cited}:
+        return "finding_mismatch"
+    if _contradicted(("kanan", "kiri"), texts, {f.side for f in cited}):
+        return "side_mismatch"
+    if _contradicted(("atas", "bawah"), texts, {f.zone for f in cited}):
+        return "zone_mismatch"
+    return None
 
 
 def check(answer: VlmAnswer, detector: DetectorOutput, question: str) -> CheckedAnswer:
@@ -67,9 +109,8 @@ def check(answer: VlmAnswer, detector: DetectorOutput, question: str) -> Checked
     if answer.status == "ada":
         if cited:
             boxes = cited
-            named = _named_sides(answer.jawaban)
-            if len(named) == 1 and not any(f.side in named | {"tengah"} for f in cited):
-                flag, reason = FLAG_REVIEW, "side_mismatch"
+            reason = _mismatch(answer, cited)
+            flag = FLAG_REVIEW if reason else None
         elif relevant:
             flag, reason = FLAG_REVIEW, "not_cited"
         else:

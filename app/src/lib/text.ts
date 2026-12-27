@@ -5,6 +5,8 @@ const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string
   not_located: 'Jawaban menyatakan ada, tetapi detektor tidak menemukan lokasinya.',
   not_cited: 'Jawaban menyatakan ada tanpa merujuk kotak, padahal detektor punya temuan yang sesuai.',
   detector_disagrees: 'Jawaban menyatakan tidak ada, tetapi detektor menemukannya.',
+  finding_mismatch: 'Jawaban menyebut temuan yang tidak ada pada kotak yang dirujuk.',
+  zone_mismatch: 'Tinggi (atas/bawah) yang disebut jawaban berbeda dari kotak yang dirujuk.',
   side_mismatch: 'Sisi yang disebut jawaban berbeda dari sisi kotak yang dirujuk.',
   model_unsure: 'Model tidak yakin dengan jawabannya.',
 };

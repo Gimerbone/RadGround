@@ -115,3 +115,34 @@ def test_disclaimer_always_present():
             == DISCLAIMER
             == ("Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter.")
         )
+
+
+OPEN = "Kelainan apa yang tampak pada foto ini?"
+
+
+def full(ids, text, why=""):
+    return VlmAnswer(status="ada", jawaban=text, alasan=why, temuan_id=list(ids))
+
+
+def test_named_finding_needs_a_box_of_that_finding():
+    r = check(full(["F1"], "Tampak pneumotoraks."), DET, OPEN)
+    assert (r.flag, r.flag_reason) == (FLAG_REVIEW, "finding_mismatch") and r.boxes
+    # One supported and one unsupported finding is still a problem, also inside the reason.
+    both = "Tampak efusi pleura dan pneumotoraks."
+    assert check(full(["F1"], both), DET, OPEN).flag_reason == "finding_mismatch"
+    assert check(full(["F1"], "Ya.", both), DET, Q).flag_reason == "finding_mismatch"
+    good = full(["F1", "F2"], "Tampak efusi pleura dan kardiomegali.")
+    assert check(good, DET, OPEN).flag is None
+
+
+def test_denied_finding_needs_no_box():
+    text = "Tampak efusi pleura, tidak ada pneumotoraks."
+    assert check(full(["F1"], text), DET, OPEN).flag is None
+
+
+def test_side_and_zone_are_checked_in_the_reason_too():
+    assert check(full(["F1"], "Ya.", "Terlihat di kiri."), DET, Q).flag_reason == "side_mismatch"
+    assert check(full(["F1"], "Ya, di zona atas."), DET, Q).flag_reason == "zone_mismatch"
+    assert check(full(["F1"], "Ya, di kanan bawah."), DET, Q).flag is None
+    middle = full(["F2"], "Ya, di bagian atas.")  # the box is in the middle third
+    assert check(middle, DET, "Apakah jantung membesar?").flag is None

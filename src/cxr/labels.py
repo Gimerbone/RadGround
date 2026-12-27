@@ -35,19 +35,25 @@ EXTRA_LOCAL_LABELS: tuple[str, ...] = (
     "Rib fracture",
 )
 
-# Only used to work out which finding a QUESTION asks about. Boxes are never chosen by name.
+# Used to read which finding a question asks about and which ones an answer claims.
+# Boxes are never chosen by name.
 _ALIASES: dict[str, tuple[str, ...]] = {
-    "Aortic enlargement": ("pembesaran aorta", "pelebaran aorta", "aorta melebar"),
+    "Aortic enlargement": (
+        "pembesaran aorta",
+        "pelebaran aorta",
+        "aorta melebar",
+        "aorta membesar",
+    ),
     "Atelectasis": ("atelektasis",),
     "Calcification": ("kalsifikasi",),
-    "Cardiomegaly": ("kardiomegali", "pembesaran jantung"),
+    "Cardiomegaly": ("kardiomegali", "pembesaran jantung", "jantung membesar"),
     "Consolidation": ("konsolidasi",),
     "ILD": ("interstitial lung disease", "penyakit paru interstisial"),
     "Infiltration": ("infiltrasi", "infiltrat"),
     "Lung Opacity": ("opasitas paru", "paru-paru opacity", "opasitas", "opacity"),
     "Nodule/Mass": ("nodul/massa", "nodule/massa", "nodul", "nodule", "massa", "mass"),
     "Other lesion": ("lesi lain", "lesi lainnya"),
-    "Pleural effusion": ("efusi pleura",),
+    "Pleural effusion": ("efusi pleura", "cairan pleura"),
     "Pleural thickening": ("penebalan pleura",),
     "Pneumothorax": ("pneumotoraks",),
     "Pulmonary fibrosis": ("fibrosis paru", "fibrosis pulmonal"),

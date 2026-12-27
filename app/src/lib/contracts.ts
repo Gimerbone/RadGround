@@ -75,7 +75,7 @@ export const CheckedAnswerSchema = v.strictObject({
   boxes: v.array(FindingSchema),
   flag: v.nullable(v.string()),
   flag_reason: v.nullable(
-    v.picklist(['not_located', 'not_cited', 'detector_disagrees', 'side_mismatch', 'model_unsure']),
+    v.picklist(['not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure']),
   ),
   dropped_ids: v.array(v.string()),
   disclaimer: v.optional(v.string(), DISCLAIMER),

@@ -18,7 +18,9 @@ describe('flag', () => {
     ['not_located', 'Lokasi tidak ditemukan detektor'],
     ['not_cited', 'Perlu ditinjau'],
     ['detector_disagrees', 'Perlu ditinjau'],
+    ['finding_mismatch', 'Perlu ditinjau'],
     ['side_mismatch', 'Perlu ditinjau'],
+    ['zone_mismatch', 'Perlu ditinjau'],
     ['model_unsure', 'Perlu ditinjau'],
   ] as const)('%s is shown, before the answer', (reason, title) => {
     const html = show(python.analyses[reason]);
