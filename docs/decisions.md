@@ -22,8 +22,11 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 15 | An image that is a near-duplicate of a test image would be left out of training, not moved | Keeps the test set fixed for the comparison with the Qwen project |
 | 16 | The abnormal images on disk that are outside the VQA set also train the detector | More examples at no cost. They are in no VQA split |
 | 17 | The detector gets 2 folds, as in the plan's minimum version | Fits the credit. `finalise(n_folds=3)` gives 3 if there is budget |
+| 18 | The 10% midline rule (8) stays. Side scoring in Phase 5 must report kanan/kiri swaps as errors and "tengah" against a neighbouring side separately, as borderline | The owner noticed "tengah" is inconsistent. On training images, two readers' boxes for one lesion get different sides in 3.7% of 12,107 pairs, never kanan against kiri. 409 of about 445 cases are aortic enlargement, which lies next to the midline. Shares from 5% to 40% gave 1.9% to 4.5%, and the low end only by almost giving up "tengah" |
 
 ## Owner's answers
+
+The owner looked at overlays on 27 December 2026 (asked for at least the first five) and found boxes and left/right right enough, with "tengah" inconsistent near the middle. The owner is not a radiologist; this checks the drawing, not the diagnoses.
 
 On 27 December 2026 the owner confirmed in chat that PhysioNet access is approved and the DUA is signed, and that the supervisor or PhysioNet accepts processing on RunPod Secure Cloud GPUs. The owner asked Claude to record both in `configs/gates.yaml`. Any later change to that file is again the owner's.
 

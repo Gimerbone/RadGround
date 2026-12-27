@@ -1,6 +1,6 @@
 # Status: 27 December 2026
 
-**Phase 1 has run on the real data. Two of its three gate conditions pass. The third needs the owner's eyes: the 20 overlays.**
+**Phase 1 has run on the real data. All three gate conditions pass.**
 
 ## Phase 1 gate
 
@@ -8,7 +8,7 @@
 |---|---|
 | Box match at least 99% | **Pass for coordinates:** 4,111 of 4,115 (99.9%). Only 40% also carry the right finding name. That fault is in the published data (`data_audit.md`, item 9), and this project does not use those columns |
 | No image in two splits | **Pass.** No near-duplicates among 6,394 images either. VinDr-CXR gives no patient IDs, so two different X-rays of one person cannot be ruled out |
-| Owner confirms overlays and left/right | **Open.** `reports/private/overlays`, 20 pictures from training images. Claude has not looked at them and must not |
+| Owner confirms overlays and left/right | **Pass.** The owner found boxes and left/right right enough. "Tengah" is borderline near the midline (`decisions.md`, 18). Claude has not looked at the pictures and must not |
 
 ## Phase 1 results
 
@@ -45,9 +45,8 @@ Images where at least 2 of 3 radiologists marked the finding:
 
 ## Next: Phase 2
 
-1. The owner looks at the overlays.
-2. Free: time the detector on the owner's RTX 3050 (6 GB). If it is fast enough, the credit can go to MedGemma.
-3. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
+1. Free: time the detector on the owner's RTX 3050 (6 GB). If it is fast enough, the credit can go to MedGemma.
+2. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
 
 The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma terms on Hugging Face if that has not been done.
 
