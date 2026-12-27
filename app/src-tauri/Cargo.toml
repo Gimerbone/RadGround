@@ -1,0 +1,16 @@
+[package]
+name = "cxr-app"
+version = "0.1.0"
+edition = "2024"
+# Edition 2024 makes cargo pick only dependency versions that this compiler can build.
+rust-version = "1.96"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+strip = true
