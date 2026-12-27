@@ -46,7 +46,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 
 ## Next: Phase 2
 
-1. Free: time the detector on the owner's RTX 3050 (6 GB). If it is fast enough, the credit can go to MedGemma.
+1. Free: train the 2 detector folds on the owner's RTX 3050. The speed test passed (`decisions.md`, 20). The credit can then go to MedGemma.
 2. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
 
 The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma terms on Hugging Face if that has not been done.
