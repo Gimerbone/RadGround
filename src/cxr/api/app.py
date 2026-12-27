@@ -25,7 +25,15 @@ from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartParser
 from starlette.middleware.cors import CORSMiddleware
 
-from cxr.api.reviews import Conflict, ReviewInput, ReviewStore
+from cxr.api.reviews import (
+    NO_PRIORITIES,
+    Conflict,
+    Priorities,
+    PrioritiesInput,
+    Review,
+    ReviewInput,
+    Revisions,
+)
 from cxr.api.study import NotAnImage, Study, UnsupportedImage, read_study
 from cxr.checker import answer_and_check
 from cxr.contracts import DetectorOutput, parse_vlm_answer
@@ -41,7 +49,7 @@ MultiPartParser.spool_max_size = MAX_BYTES + 2**20
 MESSAGES = {
     "forbidden": "Permintaan ditolak.",
     "not_found": "Belum ada hasil tinjauan untuk gambar ini.",
-    "conflict": "Ada versi yang lebih baru untuk gambar ini.",
+    "conflict": "Ada versi yang lebih baru.",
     "too_large": "Berkas terlalu besar. Batasnya 200 MB.",
     "not_an_image": "Berkas ini bukan PNG, JPEG, atau DICOM yang utuh.",
     "unsupported_image": "Berkas ini tidak berisi satu gambar rontgen skala abu yang bisa dibaca.",
@@ -53,6 +61,11 @@ MESSAGES = {
 
 def problem(status: int, code: str, **more) -> JSONResponse:
     return JSONResponse({"code": code, "message": MESSAGES[code], **more}, status)
+
+
+def conflict(error: Conflict) -> JSONResponse:
+    current = error.current and error.current.model_dump(mode="json")
+    return problem(409, "conflict", current=current)
 
 
 @dataclass(frozen=True)
@@ -146,14 +159,15 @@ class _Studies:
 
 def create_app(
     token: str,
-    reviews: Path,
+    saved: Path,
     detector: Detector | None = None,
     answerer: Answerer | None = None,
 ):
     if len(token) < 16:
         raise ValueError("the token is too short")
     app = FastAPI(title="CXR local service", version="1", docs_url=None, redoc_url=None)
-    store, studies = ReviewStore(reviews), _Studies()
+    store, studies = Revisions(saved / "reviews", Review), _Studies()
+    settings = Revisions(saved / "settings", Priorities)
     one_at_a_time = threading.Lock()  # one graphics card
 
     @app.exception_handler(NotAnImage)
@@ -249,10 +263,20 @@ def create_app(
     @app.put("/reviews/{study_id}")
     def put_review(study_id: Key, review: ReviewInput):
         try:
-            return store.save(study_id, review).model_dump(mode="json")
+            return store.save(study_id, review, study_id=study_id).model_dump(mode="json")
         except Conflict as error:
-            current = error.current and error.current.model_dump(mode="json")
-            return problem(409, "conflict", current=current)
+            return conflict(error)
+
+    @app.get("/priorities")
+    def get_priorities():
+        return (settings.latest("priorities") or NO_PRIORITIES).model_dump(mode="json")
+
+    @app.put("/priorities")
+    def put_priorities(priorities: PrioritiesInput):
+        try:
+            return settings.save("priorities", priorities).model_dump(mode="json")
+        except Conflict as error:
+            return conflict(error)
 
     # CORS outside the guard, so that the app can read refusals too.
     return CORSMiddleware(

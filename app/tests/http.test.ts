@@ -1,11 +1,11 @@
-import { createServer, type RequestListener, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { ReviewInput, Study } from '../src/lib/contracts';
 import { createHttpClient, parseBaseUrl } from '../src/lib/http';
-import { imageKind } from '../src/lib/imageFile';
 import python from './fixtures/contracts.json';
 
-describe('base URL', () => {
+describe('address', () => {
   it.each([
     ['http://127.0.0.1:8000', 'http://127.0.0.1:8000'],
     [' http://localhost:9000/ ', 'http://localhost:9000'],
@@ -25,88 +25,131 @@ describe('base URL', () => {
     '',
   ])('refuses %j', (text) => {
     expect(parseBaseUrl(text)).toBeNull();
-    expect(() => createHttpClient(text)).toThrow();
+    expect(() => createHttpClient(text, 't')).toThrow();
   });
 });
 
-describe('HTTP client', () => {
+describe('client', () => {
   let server: Server | undefined;
   afterEach(() => new Promise<void>((done) => (server ? (server.closeAllConnections(), server.close(() => done())) : done())));
 
   async function serve(listener: RequestListener) {
     server = createServer(listener);
     await new Promise<void>((ready) => server!.listen(0, '127.0.0.1', ready));
-    return createHttpClient(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    return createHttpClient(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, 'secret');
   }
   const json = (status: number, body: unknown): RequestListener => (_, res) =>
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
-  const request = {
-    image: new File(['x'], 'Nama Pasien.png', { type: 'image/png' }),
-    question: 'Apakah ada efusi pleura?',
-    width: 2336,
-    height: 2836,
+  const bodyOf = async (req: IncomingMessage) => {
+    let text = '';
+    for await (const part of req) text += part;
+    return text;
   };
-  const signal = () => new AbortController().signal;
 
-  it('sends the image and question without the file name', async () => {
-    let seen = '';
-    const client = await serve((req, res) => {
-      req.on('data', (part) => (seen += part)).on('end', () => {
-        seen = `${req.method} ${req.url}\n${seen}`;
-        json(200, python.analyses.agree)(req, res);
-      });
+  const { detector } = python.analyses.agree;
+  const study: Study = {
+    study_id: 'a'.repeat(64),
+    kind: 'png',
+    width: detector.width,
+    height: detector.height,
+    midline_px: detector.midline_px,
+    warnings: [],
+    tag_groups: [],
+    all_tags: [],
+    review: null,
+  };
+  const input: ReviewInput = {
+    base_revision: 1,
+    width: study.width,
+    height: study.height,
+    midline_px: study.midline_px,
+    status: 'draft',
+    reviewer: '',
+    note: '',
+    findings: [],
+    ai: null,
+  };
+  const { base_revision: _, ...rest } = input;
+  const review = { ...rest, study_id: study.study_id, revision: 2, saved_at: '2026-12-27T08:00:00Z' };
+  const file = new File(['x'], 'Nama Pasien.dcm');
+
+  it('sends token, image and question, but never the file name', async () => {
+    const seen: { method?: string; url?: string; token: unknown; body: string }[] = [];
+    const client = await serve(async (req, res) => {
+      seen.push({ method: req.method, url: req.url, token: req.headers['x-cxr-token'], body: await bodyOf(req) });
+      const bodies: Record<string, unknown> = { '/study': study, '/detect': detector, '/analyze': python.analyses.agree };
+      if (req.url === '/render') res.writeHead(200, { 'content-type': 'image/png' }).end('png');
+      else json(200, bodies[req.url!] ?? review)(req, res);
     });
-    expect(await client.analyze(request, signal())).toEqual(python.analyses.agree);
-    expect(seen).toContain('POST /analyze');
-    expect(seen).toContain('name="image"');
-    expect(seen).toContain('name="question"');
-    expect(seen).toContain('Apakah ada efusi pleura?');
-    expect(seen).not.toContain('Nama Pasien');
+    await client.study(file);
+    await client.render(file);
+    await client.detect(file, study);
+    await client.analyze(file, 'Apakah ada efusi?', study);
+    expect(await client.saveReview(study, input)).toEqual(review);
+    expect(seen.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'POST /study',
+      'POST /render',
+      'POST /detect',
+      'POST /analyze',
+      `PUT /reviews/${study.study_id}`,
+    ]);
+    expect(seen.every((r) => r.token === 'secret')).toBe(true);
+    expect(seen.slice(0, 4).every((r) => r.body.includes('name="image"; filename="image"'))).toBe(true);
+    expect(seen.some((r) => r.body.includes('Nama Pasien'))).toBe(false);
+    expect(seen[3]!.body).toContain('Apakah ada efusi?');
+    expect(JSON.parse(seen[4]!.body)).toEqual(input);
   });
 
   it.each([
-    ['rejected', json(422, { detail: 'x' })],
-    ['server', json(500, { detail: 'x' })],
-    ['bad_response', json(200, { jawaban: 'x' })],
-    ['bad_response', ((_, res) => res.end('<html>')) as RequestListener],
-    ['unreachable', ((_, res) => res.writeHead(302, { location: 'http://127.0.0.1:1/' }).end()) as RequestListener],
-  ])('reports %s', async (kind, listener) => {
-    const client = await serve(listener);
-    await expect(client.analyze(request, signal())).rejects.toMatchObject({ kind });
+    [401, 'forbidden'],
+    [413, 'too_large'],
+    [415, 'not_an_image'],
+    [422, 'unsupported_image'],
+    [422, 'invalid'],
+    [503, 'no_model'],
+  ])('%i %s shows the message of the service', async (status, code) => {
+    const client = await serve(json(status, { code, message: 'Pesan layanan.' }));
+    await expect(client.study(file)).rejects.toMatchObject({ kind: code, message: 'Pesan layanan.' });
   });
 
-  it('reports a service that is not running', async () => {
-    const client = await serve(json(200, {}));
-    await new Promise((done) => server!.close(done));
-    server = undefined;
-    await expect(client.health(signal())).rejects.toMatchObject({ kind: 'unreachable' });
+  it('409 brings the stored review, checked', async () => {
+    const conflict = { code: 'conflict', message: 'Ada revisi baru.', current: { ...review, revision: 5 } };
+    let client = await serve(json(409, conflict));
+    await expect(client.saveReview(study, input)).rejects.toMatchObject({ kind: 'conflict', current: { revision: 5 } });
+    server!.close();
+    client = await serve(json(409, { ...conflict, current: { revision: 5 } }));
+    await expect(client.saveReview(study, input)).rejects.toMatchObject({ kind: 'bad_response' });
+  });
+
+  it.each([
+    ['server', json(500, { detail: 'x' })],
+    ['invalid', json(404, 'x')],
+    ['bad_response', json(200, { study_id: 'x' })],
+    ['bad_response', ((_, res) => res.end('<html>')) as RequestListener],
+    ['unreachable', ((_, res) => res.writeHead(302, { location: 'http://127.0.0.1:1/' }).end()) as RequestListener],
+    ['unreachable', ((req) => req.socket.destroy()) as RequestListener],
+  ])('reports %s', async (kind, listener) => {
+    const client = await serve(listener);
+    await expect(client.study(file)).rejects.toMatchObject({ kind });
+  });
+
+  it('refuses a picture that is not PNG, and a review that is not newer', async () => {
+    const client = await serve((req, res) =>
+      req.url === '/render' ? res.writeHead(200, { 'content-type': 'text/html' }).end('x') : json(200, { ...review, revision: 1 })(req, res),
+    );
+    await expect(client.render(file)).rejects.toMatchObject({ kind: 'bad_response' });
+    await expect(client.saveReview(study, input)).rejects.toMatchObject({ kind: 'bad_response' });
+  });
+
+  it('does not send a file over 200 MB', async () => {
+    const client = await serve(json(200, study));
+    const huge = { size: 201 * 1024 * 1024 } as Blob;
+    await expect(client.study(huge)).rejects.toMatchObject({ kind: 'too_large' });
   });
 
   it('passes a cancel on', async () => {
     const stop = new AbortController();
     const client = await serve(() => stop.abort());
-    await expect(client.analyze(request, stop.signal)).rejects.toMatchObject({ name: 'AbortError' });
-  });
-
-  it('reads /health and /render', async () => {
-    const client = await serve((req, res) =>
-      req.url === '/health'
-        ? json(200, { status: 'ok', models: { detector: 'd1', vlm: 'm1' } })(req, res)
-        : res.writeHead(200, { 'content-type': 'image/png' }).end('png'),
-    );
-    expect((await client.health(signal())).models.vlm).toBe('m1');
-    expect((await client.render(new Blob(), signal())).type).toBe('image/png');
-  });
-});
-
-describe('file kind', () => {
-  const file = (bytes: number[], name = 'x') => new File([new Uint8Array(bytes)], name);
-  it('goes by content', async () => {
-    expect(await imageKind(file([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10], 'x.jpg'))).toBe('png');
-    expect(await imageKind(file([0xff, 0xd8, 0xff, 0xe0]))).toBe('jpeg');
-    expect(await imageKind(file([...Array(128).fill(0), 0x44, 0x49, 0x43, 0x4d]))).toBe('dicom');
-    expect(await imageKind(file([1, 2], 'a.DICOM'))).toBe('dicom');
-    expect(await imageKind(file([1, 2], 'a.png'))).toBeNull();
-    expect(await imageKind(file([]))).toBeNull();
+    await expect(client.study(file, stop.signal)).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

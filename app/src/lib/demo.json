@@ -1,0 +1,685 @@
+{
+ "detector": {
+  "image_id": "demo",
+  "width": 1000,
+  "height": 1200,
+  "midline_px": 502.0,
+  "findings": [
+   {
+    "id": "F1",
+    "label": "Pleural effusion",
+    "score": 0.81,
+    "box_xyxy_px": [
+     150.0,
+     850.0,
+     445.0,
+     1050.0
+    ],
+    "side": "kanan",
+    "zone": "bawah"
+   },
+   {
+    "id": "F2",
+    "label": "Cardiomegaly",
+    "score": 0.74,
+    "box_xyxy_px": [
+     365.0,
+     590.0,
+     750.0,
+     950.0
+    ],
+    "side": "tengah",
+    "zone": "tengah"
+   },
+   {
+    "id": "F3",
+    "label": "Nodule/Mass",
+    "score": 0.46,
+    "box_xyxy_px": [
+     680.0,
+     290.0,
+     760.0,
+     370.0
+    ],
+    "side": "kiri",
+    "zone": "atas"
+   }
+  ]
+ },
+ "answers": [
+  {
+   "question": "Apakah ada efusi pleura?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "ada",
+     "jawaban": "[Demo] Ya, tampak efusi pleura di sisi kanan bawah.",
+     "alasan": "[Demo] Temuan F1 berada di sisi kanan pasien, bagian bawah.",
+     "temuan_id": [
+      "F1"
+     ]
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "ada",
+      "jawaban": "[Demo] Ya, tampak efusi pleura di sisi kanan bawah.",
+      "alasan": "[Demo] Temuan F1 berada di sisi kanan pasien, bagian bawah.",
+      "temuan_id": [
+       "F1"
+      ]
+     },
+     "boxes": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      }
+     ],
+     "flag": null,
+     "flag_reason": null,
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Apakah ada pembesaran jantung?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "tidak_ada",
+     "jawaban": "[Demo] Tidak tampak pembesaran jantung.",
+     "alasan": "[Demo] Bayangan jantung tampak normal.",
+     "temuan_id": []
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "tidak_ada",
+      "jawaban": "[Demo] Tidak tampak pembesaran jantung.",
+      "alasan": "[Demo] Bayangan jantung tampak normal.",
+      "temuan_id": []
+     },
+     "boxes": [
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      }
+     ],
+     "flag": "perlu ditinjau",
+     "flag_reason": "detector_disagrees",
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Di mana letak nodul?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "ada",
+     "jawaban": "[Demo] Nodul berada di sisi kanan.",
+     "alasan": "[Demo] Mengacu pada temuan F3.",
+     "temuan_id": [
+      "F3"
+     ]
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "ada",
+      "jawaban": "[Demo] Nodul berada di sisi kanan.",
+      "alasan": "[Demo] Mengacu pada temuan F3.",
+      "temuan_id": [
+       "F3"
+      ]
+     },
+     "boxes": [
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ],
+     "flag": "perlu ditinjau",
+     "flag_reason": "side_mismatch",
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Kelainan apa yang tampak pada foto ini?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "ada",
+     "jawaban": "[Demo] Tampak konsolidasi.",
+     "alasan": "[Demo] Mengacu pada temuan F1.",
+     "temuan_id": [
+      "F1"
+     ]
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "ada",
+      "jawaban": "[Demo] Tampak konsolidasi.",
+      "alasan": "[Demo] Mengacu pada temuan F1.",
+      "temuan_id": [
+       "F1"
+      ]
+     },
+     "boxes": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      }
+     ],
+     "flag": "perlu ditinjau",
+     "flag_reason": "finding_mismatch",
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Apakah ada pneumotoraks?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "ada",
+     "jawaban": "[Demo] Ya, tampak pneumotoraks.",
+     "alasan": "[Demo] Tidak ada temuan detektor yang dapat dirujuk.",
+     "temuan_id": []
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "ada",
+      "jawaban": "[Demo] Ya, tampak pneumotoraks.",
+      "alasan": "[Demo] Tidak ada temuan detektor yang dapat dirujuk.",
+      "temuan_id": []
+     },
+     "boxes": [],
+     "flag": "lokasi tidak ditemukan detektor",
+     "flag_reason": "not_located",
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Apakah ada penebalan pleura?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "tidak_yakin",
+     "jawaban": "[Demo] Tidak dapat dipastikan.",
+     "alasan": "[Demo] Batas pleura kurang jelas.",
+     "temuan_id": []
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "tidak_yakin",
+      "jawaban": "[Demo] Tidak dapat dipastikan.",
+      "alasan": "[Demo] Batas pleura kurang jelas.",
+      "temuan_id": []
+     },
+     "boxes": [],
+     "flag": "perlu ditinjau",
+     "flag_reason": "model_unsure",
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Apakah ada fibrosis paru?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "tidak_ada",
+     "jawaban": "[Demo] Tidak tampak fibrosis paru.",
+     "alasan": "[Demo] Detektor juga tidak menemukannya.",
+     "temuan_id": []
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "tidak_ada",
+      "jawaban": "[Demo] Tidak tampak fibrosis paru.",
+      "alasan": "[Demo] Detektor juga tidak menemukannya.",
+      "temuan_id": []
+     },
+     "boxes": [],
+     "flag": null,
+     "flag_reason": null,
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Apakah ada atelektasis?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": null,
+    "checked": {
+     "state": "error",
+     "answer": null,
+     "boxes": [],
+     "flag": null,
+     "flag_reason": null,
+     "dropped_ids": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  }
+ ]
+}

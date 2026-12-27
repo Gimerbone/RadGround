@@ -44,13 +44,23 @@ Images where at least 2 of 3 radiologists marked the finding:
 
 **Weak spot:** 7 of 14 findings have fewer than 30 test images. For Atelectasis (5), Pneumothorax (6) and Consolidation (7), no per-class score will mean much. The official VinDr-CXR test set is still the most useful extra download.
 
+## Desktop app (main focus since 27 December 2026)
+
+- **Works:** opening DICOM, PNG and JPEG; DICOM details in a closed side panel; drawing, moving, resizing and renaming boxes; undo; saving drafts and finished reviews next to the AI's untouched version.
+- **Run it:** `release/Asisten Rontgen.exe` (not in Git; built with `npm run tauri build -- --no-bundle` in `app/`). It starts the Python service itself.
+- **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
+- **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
+- **Waits for the detector:** automatic findings. **Waits for MedGemma:** questions and answers.
+- **Batch review:** the service can store which findings a doctor calls urgent. The case list itself is in progress.
+
 ## Next: Phase 2
 
-1. Free: train the 2 detector folds on the owner's RTX 3050. The speed test passed (`decisions.md`, 20). The credit can then go to MedGemma.
-2. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
+1. Free: train the 2 detector folds on the owner's RTX 3050, about 6.5 h for 12 passes with the laptop left alone, plus validation. Starts only on the owner's word. The code can learn: on 12 training images it reached mAP50 1.0. That says nothing about new patients.
+2. Then: thresholds and calibration on `vqa_val`, and connecting the detector to the service.
+3. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
 
 The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma terms on Hugging Face if that has not been done.
 
 ## Not started
 
-Detector training, MedGemma runs, calibration, the API and the RunPod scripts.
+The long detector training, MedGemma runs, calibration and the RunPod scripts.

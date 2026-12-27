@@ -1,19 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import type { Box } from '../src/lib/geometry';
-import { boxToScreen, clampView, fitView, focusBox, MAX_ZOOM, panBy, scaleOf, toImage, toScreen, zoomAt } from '../src/lib/viewport';
+import {
+  actualZoom,
+  boxToScreen,
+  clampView,
+  fitView,
+  magnification,
+  panBy,
+  reveal,
+  toImage,
+  toScreen,
+  zoomAt,
+  zoomRange,
+} from '../src/lib/viewport';
 
 const image = { width: 2336, height: 2836 };
 const frames = [
-  { width: 800, height: 700 },
-  { width: 1500, height: 400 },
-  { width: 300, height: 900 },
+  { width: 800, height: 700, dpr: 1 },
+  { width: 1500, height: 400, dpr: 1.25 },
+  { width: 300, height: 900, dpr: 1.5 },
 ];
 const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   expect(a.x).toBeCloseTo(b.x, 6);
   expect(a.y).toBeCloseTo(b.y, 6);
 };
 
-describe.each(frames)('frame $width x $height', (frame) => {
+describe.each(frames)('frame $width x $height at $dpr', (frame) => {
   const zoomed = clampView({ zoom: 3, cx: 700, cy: 2000 }, image, frame);
 
   it('fits the whole picture, centred', () => {
@@ -62,18 +74,31 @@ describe.each(frames)('frame $width x $height', (frame) => {
     const r = boxToScreen([0, 0, image.width, image.height], far, image, frame);
     expect(r.x).toBeLessThan(frame.width / 2);
     expect(r.x + r.width).toBeGreaterThan(frame.width / 2);
-    expect(zoomAt(fitView(image), 0.1, { x: 0, y: 0 }, image, frame)).toEqual(fitView(image));
-    expect(zoomAt(zoomed, 1e3, { x: 0, y: 0 }, image, frame).zoom).toBe(MAX_ZOOM);
+    expect(zoomAt(fitView(image), 0.01, { x: 0, y: 0 }, image, frame).zoom).toBe(zoomRange(image, frame).min);
+    expect(zoomAt(zoomed, 1e3, { x: 0, y: 0 }, image, frame).zoom).toBe(zoomRange(image, frame).max);
   });
 
-  it('focus shows the whole box', () => {
-    const box: Box = [1600, 500, 1750, 640];
-    const view = focusBox(box, image, frame);
+  it('100% puts one image pixel on one monitor pixel', () => {
+    const view = { ...fitView(image), zoom: actualZoom(image, frame) };
+    expect(magnification(clampView(view, image, frame), image, frame)).toBeCloseTo(1, 9);
+  });
+
+  it('reveal brings a box into sight, and leaves the view alone when it already is', () => {
+    const box: Box = [1600, 500, 1650, 560];
+    const view = reveal(box, zoomed, image, frame);
     const r = boxToScreen(box, view, image, frame);
     expect(r.x).toBeGreaterThanOrEqual(0);
     expect(r.y).toBeGreaterThanOrEqual(0);
     expect(r.x + r.width).toBeLessThanOrEqual(frame.width);
     expect(r.y + r.height).toBeLessThanOrEqual(frame.height);
-    expect(scaleOf(view, image, frame)).toBeGreaterThan(scaleOf(fitView(image), image, frame));
+    expect(view.zoom).toBe(zoomed.zoom);
+    expect(reveal(box, view, image, frame)).toEqual(view);
   });
+});
+
+it('a picture smaller than the frame can still be shown at 100%', () => {
+  const small = { width: 200, height: 200 };
+  const frame = { width: 1000, height: 800, dpr: 1 };
+  const view = clampView({ ...fitView(small), zoom: actualZoom(small, frame) }, small, frame);
+  expect(magnification(view, small, frame)).toBeCloseTo(1, 9);
 });

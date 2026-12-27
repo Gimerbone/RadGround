@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
-import { checkAnalysis, ServiceError } from '../src/lib/client';
+import { checkAnalysis, checkDetector, parse, ServiceError } from '../src/lib/client';
 import {
   AnalysisSchema,
   CheckedAnswerSchema,
@@ -8,13 +8,30 @@ import {
   DISCLAIMER,
   FINDINGS,
   FindingSchema,
+  HealthSchema,
+  ReviewSchema,
+  StudySchema,
   VlmAnswerSchema,
+  type DetectorOutput,
+  type Study,
 } from '../src/lib/contracts';
+import { createDemoClient, DEMO_QUESTIONS } from '../src/lib/demo';
 import { patientSide, zone, type Box } from '../src/lib/geometry';
 import python from './fixtures/contracts.json';
 
 const WIDTH = 2336;
 const HEIGHT = 2836;
+const study = (midline_px: number | null = python.analyses.agree.detector.midline_px): Study => ({
+  study_id: 'a'.repeat(64),
+  kind: 'dicom',
+  width: WIDTH,
+  height: HEIGHT,
+  midline_px,
+  warnings: ['Foto ini tampaknya bukan tampak depan.'],
+  tag_groups: [{ title: 'Pasien', tags: [{ tag: '(0010,0010)', name: 'Nama', value: 'X' }] }],
+  all_tags: [{ tag: '(0008,0060)', name: 'Modality', value: 'DX' }],
+  review: null,
+});
 
 /** A valid response with one change made to it. */
 function changed(edit: (body: any) => void, from: keyof typeof python.analyses = 'agree'): unknown {
@@ -85,16 +102,98 @@ describe('refuses', () => {
     ['no body', null],
   ];
   it.each(cases)('%s', (_, body) => {
-    expect(() => checkAnalysis(body, WIDTH, HEIGHT)).toThrow(ServiceError);
+    expect(() => checkAnalysis(body, study())).toThrow(ServiceError);
   });
 
-  it('a response for a picture of another size', () => {
-    expect(() => checkAnalysis(python.analyses.agree, HEIGHT, WIDTH)).toThrow(ServiceError);
-    expect(() => checkAnalysis(python.analyses.agree, WIDTH, HEIGHT)).not.toThrow();
+  it('a result for another picture', () => {
+    const { agree } = python.analyses;
+    expect(() => checkAnalysis(agree, study())).not.toThrow();
+    expect(() => checkAnalysis(agree, { ...study(), width: WIDTH + 1 })).toThrow(ServiceError);
+    expect(() => checkDetector(agree.detector, study(500))).toThrow(ServiceError);
+  });
+});
+
+describe('API.md', () => {
+  const ai = python.analyses.agree.detector as DetectorOutput;
+  const review = () => ({
+    study_id: 'a'.repeat(64),
+    revision: 2,
+    saved_at: '2026-12-27T08:00:00.123456+00:00',
+    width: WIDTH,
+    height: HEIGHT,
+    midline_px: 1190.5,
+    status: 'final',
+    reviewer: 'dr. A',
+    note: '',
+    findings: [
+      { id: 'D1', label: 'Pleural effusion', box_xyxy_px: [312, 1804, 905, 2410], side: 'kanan', zone: 'bawah', note: '', ai_id: 'F1' },
+    ],
+    ai,
+  });
+  const edited = (edit: (r: any) => void) => {
+    const r = structuredClone(review());
+    edit(r);
+    return r;
+  };
+
+  it('accepts health, study and review', () => {
+    expect(parse(HealthSchema, { status: 'ok', models: { detector: null, vlm: 'x 1' } }, '')).toBeTruthy();
+    expect(parse(StudySchema, study(), '')).toEqual(study());
+    expect(parse(ReviewSchema, review(), '')).toEqual(review());
+    expect(parse(StudySchema, { ...study(), review: review() }, '').review?.revision).toBe(2);
+    expect(parse(ReviewSchema, { ...review(), findings: [] }, '').findings).toEqual([]);
+  });
+
+  it.each([
+    ['a final review without a reviewer', edited((r) => (r.reviewer = ' '))],
+    ['a side that is not that of the box', edited((r) => (r.findings[0].side = 'kiri'))],
+    ['a zone that is not that of the box', edited((r) => (r.findings[0].zone = 'atas'))],
+    ['a detector ID as review ID', edited((r) => (r.findings[0].id = 'F1'))],
+    ['an ai_id that does not exist', edited((r) => (r.findings[0].ai_id = 'F9'))],
+    ['an ai_id without an AI version', edited((r) => (r.ai = null))],
+    ['a double ID', edited((r) => r.findings.push(r.findings[0]))],
+    ['an AI version of another picture', edited((r) => ((r.width = 5000), (r.findings = [])))],
+    ['a revision 0', edited((r) => (r.revision = 0))],
+    ['a time that is none', edited((r) => (r.saved_at = 'kemarin'))],
+    ['an unknown field', edited((r) => (r.base_revision = 1))],
+    ['a note that is too long', edited((r) => (r.note = 'x'.repeat(4001)))],
+  ])('refuses a review with %s', (_, body) => {
+    expect(() => parse(ReviewSchema, body, '')).toThrow(ServiceError);
+  });
+
+  it.each([
+    ['another study', { ...study(), review: edited((r) => (r.study_id = 'b'.repeat(64))) }],
+    ['a midline outside', study(WIDTH)],
+    ['a short ID', { ...study(), study_id: 'abc' }],
+    ['a missing list', { ...study(), warnings: undefined }],
+  ])('refuses a study with %s', (_, body) => {
+    expect(() => parse(StudySchema, body, '')).toThrow(ServiceError);
+  });
+});
+
+describe('demo', () => {
+  const picture = new Blob(['demo']);
+  const demo = createDemoClient(picture, 0);
+
+  it('passes the same checks as the service, and every text says it is a demo', async () => {
+    const opened = parse(StudySchema, await demo.study(picture), '');
+    expect((await demo.detect(picture, opened)).findings).toHaveLength(3);
+    for (const question of DEMO_QUESTIONS) {
+      const { vlm } = await demo.analyze(picture, question, opened);
+      if (vlm) expect([vlm.jawaban, vlm.alasan].every((text) => text.startsWith('[Demo]'))).toBe(true);
+    }
+  });
+
+  it('never works on any other file', async () => {
+    const own = new File(['demo'], 'pasien.dcm');
+    const opened = await demo.study(picture);
+    for (const call of [demo.study(own), demo.render(own), demo.detect(own, opened), demo.analyze(own, DEMO_QUESTIONS[0]!, opened)]) {
+      await expect(call).rejects.toThrow(ServiceError);
+    }
   });
 });
 
 it('midline_px may be left out', () => {
   const body = changed((b) => delete b.detector.midline_px);
-  expect(checkAnalysis(body, WIDTH, HEIGHT).detector.midline_px).toBeNull();
+  expect(checkAnalysis(body, study(null)).detector.midline_px).toBeNull();
 });

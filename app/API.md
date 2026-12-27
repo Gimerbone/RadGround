@@ -14,6 +14,7 @@ The app starts the service itself:
 - The service writes exactly one line to stdout when it is ready: `{"port": 51234}`. Logs go to stderr and
   hold no image, file name, tag, question or answer.
 - The service ends when its stdin closes, so it cannot outlive the app.
+- The page gets port and token from the app's own command `connect_service`, which only the app's page may call.
 - Models load on first use. `/health`, `/study` and `/render` never wait for them.
 
 ## Rules for every request
@@ -76,7 +77,7 @@ Reads one file. Fast, no model.
 
 ## POST /detect
 
-`image` -> `DetectorOutput` (contract A). 503 `no_model` until the detector is trained.
+`image` -> `DetectorOutput` (contract A), with the same size and `midline_px` as `/study`; the app refuses anything else. 503 `no_model` until the detector is trained.
 
 ## POST /analyze
 
@@ -110,6 +111,23 @@ rounded: the app recomputes `side` and `zone` from the box.
 - `status`: `draft` or `final`. `reviewer` up to 100 characters, required when `final`. Notes up to 4,000.
 - `findings`: the doctor's full list. `id` is `D1`, `D2`, ... `label` is one of the 14 findings. `ai_id` is the detector
   finding it came from, or `null` when the doctor drew it. A detector finding that no entry points to was rejected.
-  No findings at all is a valid result: a normal X-ray.
+  An empty list in a `final` review means a normal X-ray. In a `draft` it means nothing yet, so statistics count only
+  final reviews. Changing a final review and saving a draft makes the draft the latest revision; the final one stays.
 - `ai`: the untouched `DetectorOutput` the doctor started from, or `null`. Kept so that both versions can be compared.
 - Every save is a new file. Nothing is ever overwritten or deleted by the service.
+
+## Priorities: what the doctor calls urgent
+
+Used only to order the case list of a batch. The data has no severity labels, so neither the service nor the
+app may invent any.
+
+`GET /priorities` -> `Priorities`. `PUT /priorities` with a `PrioritiesInput` -> the stored `Priorities`.
+
+```json
+{"base_revision": 0, "set_by": "dr. A", "levels": {"Pneumothorax": "high", "Calcification": "low"}}
+```
+
+- That is `PrioritiesInput`. `Priorities` has `revision` and `saved_at` instead of `base_revision`. Before the first
+  save it is `{"revision": 0, "saved_at": null, "set_by": "", "levels": {}}`.
+- `levels`: one of the 14 findings -> `high`, `medium` or `low`. A finding that is missing has no level yet.
+- `set_by` is required, up to 100 characters. 409 works as for reviews, `current` holds the stored `Priorities`.

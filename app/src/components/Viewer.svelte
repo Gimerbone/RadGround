@@ -1,248 +1,511 @@
+<script lang="ts" module>
+  export type Tool = 'select' | 'draw' | 'pan' | 'window';
+</script>
+
 <script lang="ts">
-  import type { Analysis } from '../lib/contracts';
+  import { dragDisplay, transfer, isNeutral, NEUTRAL, type Display } from '../lib/display';
+  import { centredBox, drawBox, HANDLES, moveBox, resizeBox, type Handle } from '../lib/edit';
+  import type { FilmBox } from '../lib/film';
   import type { Box } from '../lib/geometry';
-  import { roleOf } from '../lib/text';
-  import { boxToScreen, clampView, fitView, focusBox, panBy, toScreen, zoomAt, type View } from '../lib/viewport';
+  import {
+    actualZoom,
+    boxToScreen,
+    clampView,
+    fitView,
+    magnification,
+    panBy as pan,
+    reveal as revealBox,
+    scaleOf,
+    toImage,
+    toScreen,
+    zoomAt,
+    type Point,
+    type Rect,
+    type View,
+  } from '../lib/viewport';
+  import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
     image: { url: string; width: number; height: number };
-    analysis: Analysis | null;
-    showOthers: boolean;
-    active: string | null;
-    mock: boolean;
+    midline: number | null;
+    boxes: FilmBox[];
+    editable: boolean;
+    selected: string | null;
+    hovered: string | null;
+    tool: Tool;
+    display: Display;
+    /** Percent, for the status line. */
+    zoom?: number;
+    onselect: (key: string | null) => void;
+    onpreview: (preview: { id: string; box: Box } | null) => void;
+    onchange: (key: string, box: Box) => void;
+    ondraw: (box: Box) => void;
   }
-  let { image, analysis, showOthers, active = $bindable(), mock }: Props = $props();
+  let {
+    image,
+    midline,
+    boxes,
+    editable,
+    selected,
+    hovered = $bindable(),
+    tool,
+    display = $bindable(),
+    zoom = $bindable(100),
+    onselect,
+    onpreview,
+    onchange,
+    ondraw,
+  }: Props = $props();
 
-  let frame = $state({ width: 0, height: 0 });
-  let requested = $state<View | null>(null);
-  let drag: { id: number; x: number; y: number } | null = null;
-  let dragging = $state(false);
+  type Drag = { pointer: number; at: Point } & (
+    | { kind: 'pan' | 'window' }
+    | { kind: 'draw'; from: Point }
+    | { kind: 'move'; key: string; start: Box; from: Point }
+    /** grab: from the pointer to the edge it holds, in image pixels. */
+    | { kind: 'resize'; key: string; start: Box; handle: Handle; grab: Point }
+  );
 
-  const ready = $derived(frame.width > 0 && frame.height > 0);
+  const CLICK_SLACK = 3; // screen pixels before a press counts as a drag
+  const HANDLE = 9;
+  const HANDLE_HIT = 18;
+  const HANDLE_ROOM = 30; // small boxes get their handles this far apart
+
+  let size = $state({ width: 0, height: 0 });
+  let dpr = $state(1);
+  let requested = $state.raw<View | null>(null);
+  let drag = $state.raw<Drag | null>(null);
+  let moved = false;
+  /** The box as it is being drawn or changed. */
+  let live = $state.raw<Box | null>(null);
+
+  const frame = $derived({ ...size, dpr });
+  const ready = $derived(size.width > 0 && size.height > 0);
   const view = $derived(ready ? clampView(requested ?? fitView(image), image, frame) : fitView(image));
   const picture = $derived(boxToScreen([0, 0, image.width, image.height], view, image, frame));
-  const boxes = $derived(
-    (analysis?.detector.findings ?? [])
-      .map((finding) => ({
-        finding,
-        role: roleOf(finding.id, analysis!.checked),
-        rect: boxToScreen(finding.box_xyxy_px as Box, view, image, frame),
-      }))
-      .filter((b) => showOthers || b.role !== 'other' || b.finding.id === active)
-      // Large boxes first, so a small one inside a large one can still be pointed at.
+  const line = $derived(transfer(display));
+
+  const shown = $derived(
+    boxes
+      .map((b) => ({ ...b, rect: boxToScreen(b.box, view, image, frame) }))
+      // Large boxes first, so a small one inside a large one can still be reached.
       .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height),
   );
-  const midlineX = $derived(
-    analysis?.detector.midline_px == null
-      ? null
-      : toScreen({ x: analysis.detector.midline_px, y: 0 }, view, image, frame).x,
-  );
+  const held = $derived(editable && tool === 'select' ? shown.find((b) => b.key === selected) : undefined);
+  const drawn = $derived(drag?.kind === 'draw' && live ? boxToScreen(live, view, image, frame) : null);
+  const midlineX = $derived(toScreen({ x: midline ?? image.width / 2, y: 0 }, view, image, frame).x);
 
-  const centre = $derived({ x: frame.width / 2, y: frame.height / 2 });
-  const zoom = (factor: number, at = centre) => (requested = zoomAt(view, factor, at, image, frame));
-  const pan = (dx: number, dy: number) => (requested = panBy(view, dx, dy, image, frame));
-  const reset = () => (requested = null);
+  const ICONS: Partial<Record<FilmBox['kind'], IconName>> = {
+    ai: 'ai',
+    ai_edited: 'pencil',
+    doctor: 'doctor',
+    original: 'ai',
+    cited: 'check',
+    disputed: 'warn',
+  };
 
-  export function focus(box: Box) {
-    if (ready) requested = focusBox(box, image, frame);
+  $effect(() => {
+    if (ready) zoom = Math.round(magnification(view, image, frame) * 100);
+  });
+
+  // ---- for the tool rail, the shortcuts and the finding list ----
+
+  const middle = $derived({ x: size.width / 2, y: size.height / 2 });
+  export const zoomBy = (factor: number, at = middle) => void (requested = zoomAt(view, factor, at, image, frame));
+  export const panBy = (dx: number, dy: number) => void (requested = pan(view, dx, dy, image, frame));
+  export const fit = () => void (requested = null);
+  export const actualSize = () => void (requested = { ...view, zoom: actualZoom(image, frame) });
+  export const reveal = (box: Box) => void (ready && (requested = revealBox(box, view, image, frame)));
+  /** One step on screen, in whole image pixels: finer the closer the doctor looks. */
+  export const nudgeStep = () => Math.max(1, Math.round(1 / scaleOf(view, image, frame)));
+  /** For adding a box without a mouse. */
+  export const middleBox = () =>
+    centredBox({ x: view.cx, y: view.cy }, (0.25 * Math.min(size.width, size.height)) / scaleOf(view, image, frame), image);
+
+  // ---- pointer ----
+
+  function pointAt(event: PointerEvent | WheelEvent, node: HTMLElement): Point {
+    const bounds = node.getBoundingClientRect();
+    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
   }
 
-  // Not an onwheel attribute: Svelte would add it as passive, and the page would scroll.
+  // Not an onwheel attribute: Svelte adds that one as passive, and then it cannot stop scrolling.
   function wheelZoom(node: HTMLElement) {
     const onwheel = (event: WheelEvent) => {
       event.preventDefault();
-      const bounds = node.getBoundingClientRect();
-      zoom(Math.exp(-event.deltaY * 0.0015), { x: event.clientX - bounds.left, y: event.clientY - bounds.top });
+      zoomBy(Math.exp(-event.deltaY * 0.0015), pointAt(event, node));
     };
     node.addEventListener('wheel', onwheel, { passive: false });
     return () => node.removeEventListener('wheel', onwheel);
   }
 
-  function onpointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
-    dragging = true;
-  }
-  function onpointermove(event: PointerEvent) {
-    if (drag?.id !== event.pointerId) return;
-    pan(event.clientX - drag.x, event.clientY - drag.y);
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
-  }
-  function endDrag() {
-    drag = null;
-    dragging = false;
+  function watchScale() {
+    let query: MediaQueryList;
+    const update = () => {
+      dpr = window.devicePixelRatio;
+      query = window.matchMedia(`(resolution: ${dpr}dppx)`);
+      query.addEventListener('change', update, { once: true });
+    };
+    update();
+    return () => query.removeEventListener('change', update);
   }
 
-  const KEYS: Record<string, () => void> = {
-    '+': () => zoom(1.25),
-    '=': () => zoom(1.25),
-    '-': () => zoom(0.8),
-    '0': reset,
-    ArrowLeft: () => pan(60, 0),
-    ArrowRight: () => pan(-60, 0),
-    ArrowUp: () => pan(0, 60),
-    ArrowDown: () => pan(0, -60),
-  };
-  function onkeydown(event: KeyboardEvent) {
-    const action = event.ctrlKey || event.metaKey || event.altKey ? undefined : KEYS[event.key];
-    if (!action) return;
+  function startDrag(event: PointerEvent, at: Point): Drag | null {
+    const base = { pointer: event.pointerId, at };
+    if (event.button === 1) return { ...base, kind: 'pan' };
+    if (event.button === 2) return { ...base, kind: 'window' };
+    if (event.button !== 0) return null;
+    if (tool === 'pan' || tool === 'window') return { ...base, kind: tool };
+    const from = toImage(at, view, image, frame);
+    if (tool === 'draw' && editable) return { ...base, kind: 'draw', from };
+
+    const target = event.target as Element;
+    const handle = target.closest<SVGElement>('[data-handle]')?.dataset.handle as Handle | undefined;
+    if (handle && held) {
+      const [x0, y0, x1, y1] = held.box;
+      const corner = { x: handle.includes('w') ? x0 : x1, y: handle.includes('n') ? y0 : y1 };
+      return { ...base, kind: 'resize', key: held.key, start: held.box, handle, grab: { x: corner.x - from.x, y: corner.y - from.y } };
+    }
+    const key = target.closest<SVGElement | HTMLElement>('[data-key]')?.dataset.key;
+    const hit = boxes.find((b) => b.key === key);
+    onselect(hit?.key ?? null);
+    return hit && editable ? { ...base, kind: 'move', key: hit.key, start: hit.box, from } : { ...base, kind: 'pan' };
+  }
+
+  function onpointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (drag) return;
+    event.currentTarget.focus({ preventScroll: true });
+    drag = startDrag(event, pointAt(event, event.currentTarget));
+    moved = false;
+    if (!drag) return;
     event.preventDefault();
-    action();
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onpointermove(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (drag?.pointer !== event.pointerId) return;
+    const at = pointAt(event, event.currentTarget);
+    const [dx, dy] = [at.x - drag.at.x, at.y - drag.at.y];
+    if (!moved && Math.hypot(dx, dy) < CLICK_SLACK) return;
+    moved = true;
+    const here = toImage(at, view, image, frame);
+    switch (drag.kind) {
+      case 'pan':
+        panBy(dx, dy);
+        drag = { ...drag, at };
+        return;
+      case 'window':
+        display = dragDisplay(display, dx, dy);
+        drag = { ...drag, at };
+        return;
+      case 'draw':
+        live = drawBox(drag.from, here, image);
+        return;
+      case 'move':
+        live = moveBox(drag.start, here.x - drag.from.x, here.y - drag.from.y, image);
+        break;
+      case 'resize':
+        live = resizeBox(drag.start, drag.handle, { x: here.x + drag.grab.x, y: here.y + drag.grab.y }, image);
+    }
+    onpreview({ id: drag.key, box: live });
+  }
+
+  function endDrag(keep: boolean) {
+    const [done, box] = [drag, live];
+    drag = null;
+    live = null;
+    if (!done || !box) return;
+    onpreview(null);
+    if (!keep) return;
+    if (done.kind === 'draw') ondraw(box);
+    else if (done.kind === 'move' || done.kind === 'resize') onchange(done.key, box);
+  }
+
+  function cancelDrag(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !drag) return;
+    event.stopPropagation(); // Esc during a drag only stops the drag
+    endDrag(false);
+  }
+
+  // ---- drawing ----
+
+  /** Handles sit on the box, or just outside when it is small on screen. */
+  function handleSpots({ x, y, width, height }: Rect): { handle: Handle; x: number; y: number }[] {
+    const growX = Math.max(0, (HANDLE_ROOM - width) / 2);
+    const growY = Math.max(0, (HANDLE_ROOM - height) / 2);
+    const xs = { w: x - growX, m: x + width / 2, e: x + width + growX };
+    const ys = { n: y - growY, m: y + height / 2, s: y + height + growY };
+    return HANDLES.map((handle) => ({
+      handle,
+      x: xs[handle.includes('w') ? 'w' : handle.includes('e') ? 'e' : 'm'],
+      y: ys[handle.includes('n') ? 'n' : handle.includes('s') ? 's' : 'm'],
+    }));
   }
 </script>
 
-<div class="viewer">
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <div
-    class={['frame', { dragging }]}
-    role="group"
-    aria-label="Foto rontgen. Tombol plus dan minus untuk zum, panah untuk menggeser, nol untuk melihat seluruh foto."
-    tabindex="0"
-    bind:clientWidth={frame.width}
-    bind:clientHeight={frame.height}
-    {@attach wheelZoom}
-    {onpointerdown}
-    {onpointermove}
-    onpointerup={endDrag}
-    onpointercancel={endDrag}
-    ondblclick={reset}
-    {onkeydown}
-  >
-    <img
-      src={image.url}
-      alt="Foto rontgen dada yang dibuka"
-      draggable="false"
-      style:left="{picture.x}px"
-      style:top="{picture.y}px"
-      style:width="{picture.width}px"
-      style:height="{picture.height}px"
-    />
-    <svg width={frame.width} height={frame.height} aria-hidden="true">
-      {#if midlineX !== null}
-        <line class="midline" x1={midlineX} x2={midlineX} y1={picture.y} y2={picture.y + picture.height} />
-      {/if}
-      {#each boxes as { finding, role, rect } (finding.id)}
-        <g
-          class={['box', role, { active: finding.id === active }]}
-          data-id={finding.id}
-          role="presentation"
-          onpointerenter={() => (active = finding.id)}
-          onpointerleave={() => (active = null)}
-        >
-          <rect class="halo" {...rect} />
-          <rect class="line" {...rect} />
-          <g transform="translate({Math.max(rect.x, 0)} {Math.max(rect.y - 22, 0)})">
-            <rect class="tag" width={finding.id === active ? 12 + 7.2 * (finding.id.length + 1 + finding.label.length) : 14 + 8 * finding.id.length} height="22" />
-            <text x="7" y="16">{finding.id}{finding.id === active ? ` ${finding.label}` : ''}</text>
-          </g>
+<svelte:window onkeydowncapture={cancelDrag} />
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div
+  class={['frame', `tool-${tool}`, drag && `drag-${drag.kind}`]}
+  role="group"
+  aria-label="Foto rontgen"
+  tabindex="0"
+  bind:clientWidth={size.width}
+  bind:clientHeight={size.height}
+  {@attach wheelZoom}
+  {@attach watchScale}
+  {onpointerdown}
+  {onpointermove}
+  onpointerup={(event) => drag?.pointer === event.pointerId && endDrag(true)}
+  onpointercancel={() => endDrag(false)}
+  oncontextmenu={(event) => event.preventDefault()}
+>
+  <svg class="defs" aria-hidden="true">
+    <filter id="film-window" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feComponentTransfer>
+        <feFuncR type="linear" slope={line.slope} intercept={line.intercept} />
+        <feFuncG type="linear" slope={line.slope} intercept={line.intercept} />
+        <feFuncB type="linear" slope={line.slope} intercept={line.intercept} />
+      </feComponentTransfer>
+    </filter>
+  </svg>
+  <img
+    class={{ windowed: !isNeutral(display) }}
+    src={image.url}
+    alt="Foto rontgen dada yang dibuka"
+    draggable="false"
+    style:left="{picture.x}px"
+    style:top="{picture.y}px"
+    style:width="{picture.width}px"
+    style:height="{picture.height}px"
+  />
+
+  <svg class="overlay" width={size.width} height={size.height} aria-hidden="true">
+    {#if live}
+      <line class="midline" x1={midlineX} x2={midlineX} y1={picture.y} y2={picture.y + picture.height} />
+    {/if}
+    {#each shown as { key, kind, rect } (key)}
+      <g
+        class={['box', kind, { selected: key === selected, hovered: key === hovered }]}
+        data-key={kind === 'original' ? undefined : key}
+        role="presentation"
+        onpointerenter={() => !drag && (hovered = key)}
+        onpointerleave={() => !drag && (hovered = null)}
+      >
+        <rect class="halo" {...rect} />
+        <rect class="line" {...rect} />
+      </g>
+    {/each}
+    {#if drawn}
+      <g class="box pending selected"><rect class="halo" {...drawn} /><rect class="line" {...drawn} /></g>
+    {/if}
+    {#if held}
+      {#each handleSpots(held.rect) as { handle, x, y } (handle)}
+        <g class="handle {handle}" data-handle={handle}>
+          <rect class="hit" x={x - HANDLE_HIT / 2} y={y - HANDLE_HIT / 2} width={HANDLE_HIT} height={HANDLE_HIT} />
+          <rect class="knob" x={x - HANDLE / 2} y={y - HANDLE / 2} width={HANDLE} height={HANDLE} />
         </g>
       {/each}
-    </svg>
-  </div>
+    {/if}
+  </svg>
+
+  {#each shown as { key, kind, rect, tag, label } (key)}
+    <div
+      class={['tag', kind, { selected: key === selected, hovered: key === hovered }]}
+      data-key={kind === 'original' ? undefined : key}
+      style:left="{Math.min(Math.max(rect.x - 1, 0), Math.max(0, size.width - 40))}px"
+      style:top="{Math.max(kind === 'original' ? rect.y + rect.height + 2 : rect.y - 24, 0)}px"
+    >
+      {#if ICONS[kind]}<Icon name={ICONS[kind]} size={13} />{/if}
+      {tag}
+      {#if key === selected || key === hovered || kind === 'pending'}<span>{label}</span>{/if}
+    </div>
+  {/each}
 
   <span class="marker right">Kanan pasien</span>
   <span class="marker left">Kiri pasien</span>
-  {#if mock && analysis}
-    <span class="mock">Kotak contoh, bukan hasil nyata</span>
-  {/if}
-
-  <div class="zoom">
-    <button type="button" onclick={() => zoom(0.8)} aria-label="Perkecil" disabled={view.zoom <= 1}>−</button>
-    <output aria-label="Zum">{Math.round(view.zoom * 100)}%</output>
-    <button type="button" onclick={() => zoom(1.25)} aria-label="Perbesar">+</button>
-    <button type="button" onclick={reset} disabled={view.zoom === 1}>Lihat semua</button>
-  </div>
 </div>
 
+{#if tool === 'window' || !isNeutral(display)}
+  <div class="display">
+    <label>Kecerahan <input type="range" min="-1" max="1" step="0.02" bind:value={display.brightness} /></label>
+    <label>Kontras <input type="range" min="-1" max="1" step="0.02" bind:value={display.contrast} /></label>
+    <button type="button" class="link" disabled={isNeutral(display)} onclick={() => (display = NEUTRAL)}>Kembalikan</button>
+  </div>
+{/if}
+
 <style>
-  .viewer,
   .frame {
     position: absolute;
     inset: 0;
     overflow: hidden;
-  }
-  .frame {
-    background: #000;
-    cursor: grab;
+    background: var(--film);
     touch-action: none;
     user-select: none;
-  }
-  .frame.dragging {
-    cursor: grabbing;
+    cursor: default;
   }
   .frame:focus-visible {
-    outline: 3px solid var(--cited);
-    outline-offset: -3px;
+    outline-offset: -2px;
+  }
+  .tool-pan,
+  .frame.drag-pan {
+    cursor: grab;
+  }
+  .frame.drag-pan {
+    cursor: grabbing;
+  }
+  .tool-draw {
+    cursor: crosshair;
+  }
+  .tool-window,
+  .frame.drag-window {
+    cursor: ns-resize;
+  }
+  .defs {
+    position: absolute;
+    width: 0;
+    height: 0;
   }
   img {
     position: absolute;
     max-width: none;
   }
-  svg {
+  img.windowed {
+    filter: url(#film-window);
+  }
+  .overlay {
     position: absolute;
     inset: 0;
   }
   .midline {
     stroke: #fff;
-    stroke-opacity: 0.45;
-    stroke-dasharray: 2 7;
+    stroke-opacity: 0.6;
+    stroke-dasharray: 2 6;
   }
+
+  /* What a box is can be told from its line and its tag, not only from its colour. */
   .box {
-    --line: var(--other);
+    --box: var(--accent);
+    pointer-events: none;
   }
-  .box.cited {
-    --line: var(--cited);
-  }
-  .box.disputed {
-    --line: var(--disputed);
-  }
-  .halo,
-  .line {
-    fill: none;
+  .tool-select .box[data-key] {
     pointer-events: all;
+    cursor: move;
+  }
+  .box rect {
+    fill: transparent;
   }
   .halo {
     stroke: #000;
-    stroke-opacity: 0.6;
-    stroke-width: 5;
+    stroke-opacity: 0.55;
+    stroke-width: 4;
   }
   .line {
-    stroke: var(--line);
-    stroke-width: 1.5;
+    stroke: var(--box);
+    stroke-width: 1.75;
   }
-  .other .line {
-    stroke-dasharray: 6 4;
+  .ai .line,
+  .other .line,
+  .pending .line {
+    stroke-dasharray: 7 4;
   }
-  .cited .line,
-  .disputed .line {
+  .original {
+    --box: #fff;
+  }
+  .original .line {
+    stroke-width: 1.25;
+    stroke-dasharray: 1.5 4;
+  }
+  .other {
+    --box: #c9cdcf;
+  }
+  .disputed {
+    --box: var(--warn);
+  }
+  .hovered .line {
     stroke-width: 3;
   }
-  .active .line {
-    stroke-width: 4;
-    stroke-dasharray: none;
-    fill: var(--line);
-    fill-opacity: 0.18;
+  .selected .line {
+    stroke-width: 2.5;
   }
-  .tag {
-    fill: var(--line);
+  .handle {
+    pointer-events: all;
   }
-  text {
-    fill: #000;
-    font: 600 14px var(--display);
+  .hit {
+    fill: transparent;
   }
-  .marker,
-  .mock {
-    position: absolute;
+  .knob {
+    fill: #fff;
+    stroke: #000;
+    stroke-width: 1.5;
+  }
+  .drag-move .handle,
+  .drag-resize .hit {
     pointer-events: none;
-    padding: 3px 9px;
-    font: 600 15px var(--display);
   }
-  .marker {
-    top: 12px;
+  .n,
+  .s {
+    cursor: ns-resize;
+  }
+  .e,
+  .w {
+    cursor: ew-resize;
+  }
+  .nw,
+  .se {
+    cursor: nwse-resize;
+  }
+  .ne,
+  .sw {
+    cursor: nesw-resize;
+  }
+
+  .tag {
+    --box: var(--accent);
+    position: absolute;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 6px;
+    background: var(--box);
+    color: #000;
+    font: 600 13px var(--mark);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .tag span {
+    font-weight: 400;
+  }
+  .tag.original {
+    background: rgb(0 0 0 / 0.75);
     color: #fff;
-    background: rgb(0 0 0 / 0.65);
-    border: 2px solid #fff;
+  }
+  .tag.other {
+    --box: #c9cdcf;
+  }
+  .tag.disputed {
+    --box: var(--warn);
+  }
+  .tag.selected,
+  .tag.hovered {
+    z-index: 1;
+  }
+  .tool-select .tag[data-key] {
+    pointer-events: auto;
+    cursor: move;
+  }
+
+  /* Like the lead markers that lie next to a patient. */
+  .marker {
+    position: absolute;
+    top: 12px;
+    padding: 2px 8px;
+    border: 1.5px solid #fff;
+    background: rgb(0 0 0 / 0.6);
+    color: #fff;
+    font: 600 14px var(--mark);
+    pointer-events: none;
   }
   .marker.right {
     left: 12px;
@@ -250,30 +513,26 @@
   .marker.left {
     right: 12px;
   }
-  .mock {
-    left: 12px;
-    bottom: 12px;
-    color: #fff;
-    background: var(--mock);
-  }
-  .zoom {
+  .display {
     position: absolute;
-    right: 12px;
+    left: 50%;
     bottom: 12px;
+    transform: translateX(-50%);
     display: flex;
-    align-items: stretch;
-    background: var(--film);
-    color: var(--ink);
+    align-items: center;
+    gap: 16px;
+    padding: 6px 14px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--chrome);
+    white-space: nowrap;
   }
-  .zoom button {
-    border: 0;
-    background: none;
-    min-width: 36px;
+  .display label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
-  .zoom output {
-    align-self: center;
-    min-width: 3.4em;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
+  .display input {
+    width: 110px;
   }
 </style>

@@ -1,4 +1,5 @@
-"""Writes contracts.json from the real Python contracts and checker, for the TypeScript tests.
+"""Writes contracts.json (for the TypeScript tests) and src/lib/demo.json (for the demo mode)
+from the real Python contracts and checker.
 
 Synthetic values only. Needs pydantic and numpy. From the repo root, without the project's .venv:
 
@@ -17,7 +18,7 @@ sys.path.insert(0, str(HERE.parents[2] / "src"))
 from cxr import geometry  # noqa: E402
 from cxr.checker import DISCLAIMER, CheckedAnswer, answer_and_check  # noqa: E402
 from cxr.contracts import DetectorOutput, VlmAnswer, build_detector_output, parse_vlm_answer  # noqa: E402
-from cxr.labels import FINDINGS  # noqa: E402
+from cxr.labels import _ALIASES, FINDINGS  # noqa: E402
 
 DETECTIONS = [
     ("Pleural effusion", 0.81, (312, 1804, 905, 2410)),
@@ -56,6 +57,48 @@ def analysis(case, midline):
     }
 
 
+# Demo mode. Everything here is invented and fits the picture drawn in src/lib/demo.ts.
+DEMO_DETECTIONS = [
+    ("Pleural effusion", 0.81, (150, 850, 445, 1050)),
+    ("Cardiomegaly", 0.74, (365, 590, 750, 950)),
+    ("Nodule/Mass", 0.46, (680, 290, 760, 370)),
+]
+DEMO_ANSWERS = [
+    ("Apakah ada efusi pleura?", "ada", "Ya, tampak efusi pleura di sisi kanan bawah.",
+     "Temuan F1 berada di sisi kanan pasien, bagian bawah.", ["F1"]),
+    ("Apakah ada pembesaran jantung?", "tidak_ada", "Tidak tampak pembesaran jantung.",
+     "Bayangan jantung tampak normal.", []),
+    ("Di mana letak nodul?", "ada", "Nodul berada di sisi kanan.", "Mengacu pada temuan F3.", ["F3"]),
+    ("Kelainan apa yang tampak pada foto ini?", "ada", "Tampak konsolidasi.",
+     "Mengacu pada temuan F1.", ["F1"]),
+    ("Apakah ada pneumotoraks?", "ada", "Ya, tampak pneumotoraks.",
+     "Tidak ada temuan detektor yang dapat dirujuk.", []),
+    ("Apakah ada penebalan pleura?", "tidak_yakin", "Tidak dapat dipastikan.",
+     "Batas pleura kurang jelas.", []),
+    ("Apakah ada fibrosis paru?", "tidak_ada", "Tidak tampak fibrosis paru.",
+     "Detektor juga tidak menemukannya.", []),
+    ("Apakah ada atelektasis?", None, "", "", []),
+]
+
+
+def demo():
+    detector = build_detector_output("demo", 1000, 1200, DEMO_DETECTIONS, 502.0)
+    answers = []
+    for question, status, text, why, ids in DEMO_ANSWERS:
+        raw = json.dumps(
+            {"status": status, "jawaban": f"[Demo] {text}", "alasan": f"[Demo] {why}", "temuan_id": ids}
+        )
+        vlm = parse_vlm_answer(raw)
+        checked = answer_and_check(lambda _, raw=raw: raw, detector, question)
+        body = {
+            "detector": detector.model_dump(mode="json"),
+            "vlm": vlm and vlm.model_dump(mode="json"),
+            "checked": checked.model_dump(mode="json"),
+        }
+        answers.append({"question": question, "analysis": body})
+    return {"detector": detector.model_dump(mode="json"), "answers": answers}
+
+
 def geometry_cases(n=400):
     rng = random.Random(0)
     out = []
@@ -76,6 +119,7 @@ def geometry_cases(n=400):
 
 fixtures = {
     "findings": FINDINGS,
+    "aliases": _ALIASES,
     "disclaimer": DISCLAIMER,
     "schemas": {
         m.__name__: m.model_json_schema(mode="serialization")
@@ -86,4 +130,7 @@ fixtures = {
 }
 (HERE / "contracts.json").write_text(
     json.dumps(fixtures, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
+)
+(HERE.parents[1] / "src" / "lib" / "demo.json").write_text(
+    json.dumps(demo(), ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
 )

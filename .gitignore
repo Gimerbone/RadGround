@@ -19,3 +19,6 @@ __pycache__/
 *.pth
 .env
 .env.*
+
+# Ready-to-run copy of the desktop app
+/release/

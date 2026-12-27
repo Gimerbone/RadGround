@@ -18,7 +18,7 @@ export default defineConfig({
   },
   preview: {
     host: '127.0.0.1',
-    port: 1421,
+    port: 1420, // the only browser origin the service accepts, see API.md
     strictPort: true,
     headers: { 'Content-Security-Policy': csp },
   },

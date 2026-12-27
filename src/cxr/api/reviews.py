@@ -1,4 +1,7 @@
-"""The doctor's version of the findings. Every save is a new file; nothing is overwritten."""
+"""What doctors save: their version of the findings, and what they call urgent.
+
+Every save is a new file; nothing is overwritten.
+"""
 
 from __future__ import annotations
 
@@ -77,40 +80,65 @@ class Review(_Content):
     saved_at: datetime
 
 
+class _Priorities(_Strict):
+    set_by: str = Field(max_length=100)
+    levels: dict[Literal[FINDINGS], Literal["high", "medium", "low"]]  # type: ignore[valid-type]
+
+
+class PrioritiesInput(_Priorities):
+    base_revision: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _signed(self):
+        if not self.set_by.strip():
+            raise ValueError("priorities need the name of the doctor who set them")
+        return self
+
+
+class Priorities(_Priorities):
+    revision: int = Field(ge=0)
+    saved_at: datetime | None
+
+
+NO_PRIORITIES = Priorities(revision=0, saved_at=None, set_by="", levels={})
+
+
 class Conflict(Exception):
-    def __init__(self, current: Review | None) -> None:
+    def __init__(self, current: BaseModel | None) -> None:
         self.current = current
 
 
-class ReviewStore:
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
+class Revisions[T: (Review, Priorities)]:
+    """Numbered JSON files in one folder per key."""
+
+    def __init__(self, folder: Path, kind: type[T]) -> None:
+        self.folder, self.kind = folder, kind
         self._lock = threading.Lock()
 
-    def latest(self, study_id: str) -> Review | None:
-        files = list((self.folder / study_id).glob("[0-9]*.json"))
+    def latest(self, key: str) -> T | None:
+        files = list((self.folder / key).glob("[0-9]*.json"))
         if not files:
             return None
         newest = max(files, key=lambda p: int(p.stem))
-        return Review.model_validate_json(newest.read_text(encoding="utf-8"))
+        return self.kind.model_validate_json(newest.read_text(encoding="utf-8"))
 
-    def save(self, study_id: str, new: ReviewInput) -> Review:
+    def save(self, key: str, new: ReviewInput | PrioritiesInput, **more) -> T:
         with self._lock:
-            current = self.latest(study_id)
+            current = self.latest(key)
             if new.base_revision != (current.revision if current else 0):
                 raise Conflict(current)
-            review = Review(
+            stored = self.kind(
                 **new.model_dump(exclude={"base_revision"}),
-                study_id=study_id,
+                **more,
                 revision=new.base_revision + 1,
                 saved_at=datetime.now(UTC),
             )
-            folder = self.folder / study_id
+            folder = self.folder / key
             folder.mkdir(parents=True, exist_ok=True)
-            target = folder / f"{review.revision:06d}.json"
+            target = folder / f"{stored.revision:06d}.json"
             partial = folder / f"{uuid.uuid4().hex}.partial"
             with partial.open("w", encoding="utf-8") as f:
-                f.write(review.model_dump_json(indent=1))
+                f.write(stored.model_dump_json(indent=1))
                 f.flush()
                 os.fsync(f.fileno())
             try:
@@ -119,5 +147,5 @@ class ReviewStore:
                 partial.rename(target)
             except FileExistsError:  # another service process was faster
                 partial.unlink()
-                raise Conflict(self.latest(study_id)) from None
-            return review
+                raise Conflict(self.latest(key)) from None
+            return stored

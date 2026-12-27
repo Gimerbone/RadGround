@@ -1,14 +1,11 @@
 import * as v from 'valibot';
-import { checkAnalysis, ServiceError, type CxrClient } from './client';
-import { HealthSchema } from './contracts';
-
-export const DEFAULT_BASE_URL = 'http://127.0.0.1:8000';
+import { checkAnalysis, checkDetector, parse, ServiceError, type CxrClient } from './client';
+import { ErrorSchema, FILE_LIMIT, HealthSchema, ReviewSchema, StudySchema } from './contracts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
-// The first answer can wait for the models to load on a small card.
-const ANALYZE_TIMEOUT_MS = 5 * 60_000;
-const RENDER_TIMEOUT_MS = 60_000;
-const HEALTH_TIMEOUT_MS = 5_000;
+const SECOND = 1000;
+// The first question or detection also loads a model, which is slow on a small card.
+const TIMEOUT = { health: 10, file: 90, model: 600, save: 20 };
 
 /** Returns the origin, or null. X-rays must never leave this computer. */
 export function parseBaseUrl(text: string): string | null {
@@ -22,64 +19,85 @@ export function parseBaseUrl(text: string): string | null {
   return url.protocol === 'http:' && LOOPBACK.has(url.hostname) && plain ? url.origin : null;
 }
 
-export function createHttpClient(baseUrl: string): CxrClient {
+export function createHttpClient(baseUrl: string, token: string): CxrClient {
   const origin = parseBaseUrl(baseUrl);
   if (!origin) throw new Error('only http://127.0.0.1 and http://localhost are allowed');
 
   async function call<T>(
     path: string,
+    seconds: number,
+    signal: AbortSignal | undefined,
     init: RequestInit,
-    timeoutMs: number,
-    signal: AbortSignal,
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const fail = (error: unknown): never => {
-      if (signal.aborted) throw signal.reason;
-      if (timeout.aborted) throw new ServiceError('timeout');
-      throw new ServiceError('unreachable', String(error));
-    };
-    const response = await fetch(origin + path, {
-      ...init,
-      signal: AbortSignal.any([signal, timeout]),
-      redirect: 'error', // a redirect could point away from this computer
-      credentials: 'omit',
-      cache: 'no-store',
-      referrerPolicy: 'no-referrer',
-    }).catch(fail);
-    if (!response.ok) {
-      throw new ServiceError(response.status < 500 ? 'rejected' : 'server', `HTTP ${response.status} ${path}`);
+    const timeout = AbortSignal.timeout(seconds * SECOND);
+    try {
+      const response = await fetch(origin + path, {
+        ...init,
+        headers: { ...init.headers, 'X-CXR-Token': token },
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        redirect: 'error', // a redirect could point away from this computer
+        credentials: 'omit',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+      });
+      if (!response.ok) throw await readError(response, path);
+      return await read(response);
+    } catch (error) {
+      if (error instanceof ServiceError) throw error;
+      if (signal?.aborted) throw signal.reason;
+      if (timeout.aborted) throw new ServiceError('timeout', path);
+      if (error instanceof SyntaxError) throw new ServiceError('bad_response', `${path}: bukan JSON`);
+      throw new ServiceError('unreachable', `${path}: ${String(error)}`);
     }
-    return read(response).catch((error: unknown) => {
-      if (error instanceof SyntaxError) throw new ServiceError('bad_response', 'bukan JSON');
-      return fail(error);
-    });
   }
 
-  const form = (image: Blob) => {
+  const json = (response: Response): Promise<unknown> => response.json();
+
+  function form(file: Blob, question?: string): RequestInit {
+    if (file.size > FILE_LIMIT) throw new ServiceError('too_large');
     const body = new FormData();
     // A fixed name: file names often hold a patient's name or number.
-    body.set('image', image, 'image');
-    return body;
-  };
+    body.set('image', file, 'image');
+    if (question !== undefined) body.set('question', question);
+    return { method: 'POST', body };
+  }
 
   return {
-    async analyze({ image, question, width, height }, signal) {
-      const body = form(image);
-      body.set('question', question);
-      const json = await call<unknown>('/analyze', { method: 'POST', body }, ANALYZE_TIMEOUT_MS, signal, (r) => r.json());
-      return checkAnalysis(json, width, height);
-    },
-    async render(dicom, signal) {
-      const png = await call('/render', { method: 'POST', body: form(dicom) }, RENDER_TIMEOUT_MS, signal, (r) => r.blob());
-      if (png.type !== 'image/png') throw new ServiceError('bad_response', `jenis berkas ${png.type || 'kosong'}`);
+    health: async (signal) => parse(HealthSchema, await call('/health', TIMEOUT.health, signal, {}, json), '/health'),
+
+    study: async (file, signal) => parse(StudySchema, await call('/study', TIMEOUT.file, signal, form(file), json), '/study'),
+
+    async render(file, signal) {
+      const png = await call('/render', TIMEOUT.file, signal, form(file), (response) => response.blob());
+      if (png.type !== 'image/png') throw new ServiceError('bad_response', `/render: ${png.type || 'tanpa jenis'}`);
       return png;
     },
-    async health(signal) {
-      const json = await call<unknown>('/health', {}, HEALTH_TIMEOUT_MS, signal, (r) => r.json());
-      const result = v.safeParse(HealthSchema, json);
-      if (!result.success) throw new ServiceError('bad_response', '/health');
-      return result.output;
+
+    detect: async (file, study, signal) => checkDetector(await call('/detect', TIMEOUT.model, signal, form(file), json), study),
+
+    analyze: async (file, question, study, signal) =>
+      checkAnalysis(await call('/analyze', TIMEOUT.model, signal, form(file, question), json), study),
+
+    async saveReview(study, input, signal) {
+      const path = `/reviews/${study.study_id}`;
+      const init = { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) };
+      const review = parse(ReviewSchema, await call(path, TIMEOUT.save, signal, init, json), '/reviews');
+      if (review.study_id !== study.study_id || review.revision <= input.base_revision) {
+        throw new ServiceError('bad_response', '/reviews: tinjauan lain');
+      }
+      return review;
     },
   };
+}
+
+async function readError(response: Response, path: string): Promise<ServiceError> {
+  const detail = `HTTP ${response.status} ${path.replace(/[0-9a-f]{64}/, '...')}`;
+  const body: unknown = await response.json().catch(() => null);
+  const known = v.safeParse(ErrorSchema, body);
+  if (!known.success) return new ServiceError(response.status < 500 ? 'invalid' : 'server', detail);
+  const { code, message } = known.output;
+  if (code !== 'conflict') return new ServiceError(code, detail, message);
+  const current = parse(ReviewSchema, (body as { current?: unknown }).current, '409 current');
+  return new ServiceError('conflict', detail, message, current);
 }

@@ -29,6 +29,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 22 | The doctor's boxes are saved as their own version, one new file per save in `data/reviews`, next to an untouched copy of the detector's result | Keeps the AI's version for comparison and makes every change traceable. Files are named by the hash of the X-ray, never by patient |
 | 23 | The app warns when a DICOM's `PatientOrientation` says the picture is mirrored, or when it is not a frontal chest X-ray | Left and right would silently be swapped. 160 real files read without a failure or a warning |
 | 24 | The detector trains on boxes that at least 2 radiologists drew, and batch norm stays frozen | Same rule as the questions (6). Two images per step are too few to estimate batch statistics |
+| 25 | A batch is ordered by what the detector finds and how sure it is. A doctor can mark findings as high, medium or low priority in the app; nothing is marked in advance | The data has no severity labels. Any preset would be invented medical advice |
 
 ## Owner's answers
 

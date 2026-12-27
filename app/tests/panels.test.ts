@@ -1,0 +1,122 @@
+import { render } from 'svelte/server';
+import { describe, expect, it } from 'vitest';
+import AskPanel from '../src/components/AskPanel.svelte';
+import FindingsPanel from '../src/components/FindingsPanel.svelte';
+import SaveBar from '../src/components/SaveBar.svelte';
+import { checkAnalysis } from '../src/lib/client';
+import type { DetectorOutput, Study } from '../src/lib/contracts';
+import type { Desktop } from '../src/lib/desktop';
+import { startHistory } from '../src/lib/history';
+import { addAiFindings, EMPTY } from '../src/lib/review';
+import { Workspace } from '../src/lib/workspace.svelte';
+import python from './fixtures/contracts.json';
+
+type Case = keyof typeof python.analyses;
+
+function workspace(name: Case = 'agree') {
+  const ai = python.analyses[name].detector as DetectorOutput;
+  const study: Study = {
+    study_id: 'a'.repeat(64),
+    kind: 'dicom',
+    width: ai.width,
+    height: ai.height,
+    midline_px: ai.midline_px,
+    warnings: ['Foto ini tampaknya bukan tampak depan.'],
+    tag_groups: [{ title: 'Pasien', tags: [{ tag: '(0010,0010)', name: 'Nama', value: 'RAHASIA' }] }],
+    all_tags: [],
+    review: null,
+  };
+  const ws = new Workspace({} as Desktop);
+  ws.current = { file: new Blob(), name: 'RAHASIA.dcm', url: '', study };
+  ws.ai = ai;
+  ws.detect = 'done';
+  ws.history = startHistory(addAiFindings(EMPTY, ai, 1));
+  return ws;
+}
+const noop = () => {};
+const findings = (ws: Workspace) =>
+  render(FindingsPanel, { props: { ws, drawing: false, onadd: noop, onaddmiddle: noop, onreveal: noop, onrestart: noop } }).body;
+
+function answer(name: Case) {
+  const ws = workspace(name);
+  ws.models = { detector: 'd', vlm: 'm' };
+  ws.answer = { question: 'Pertanyaan uji?', analysis: checkAnalysis(python.analyses[name], ws.current!.study) };
+  return render(AskPanel, { props: { ws, onrestart: noop } }).body;
+}
+
+describe('answer', () => {
+  it.each([
+    ['not_located', 'Lokasi tidak ditemukan detektor'],
+    ['not_cited', 'Perlu ditinjau'],
+    ['detector_disagrees', 'Perlu ditinjau'],
+    ['finding_mismatch', 'Perlu ditinjau'],
+    ['side_mismatch', 'Perlu ditinjau'],
+    ['zone_mismatch', 'Perlu ditinjau'],
+    ['model_unsure', 'Perlu ditinjau'],
+  ] as const)('%s: the flag comes before the answer', (reason, title) => {
+    const html = answer(reason);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(title);
+    expect(html.indexOf(title)).toBeLessThan(html.lastIndexOf('Pertanyaan uji?'));
+  });
+
+  it.each(['agree', 'agree_no'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
+
+  it('an invalid model answer is not an answer', () => expect(answer('invalid')).toContain('Model tidak memberi jawaban yang sah'));
+
+  it('says which findings it cites and which contradict it', () => {
+    expect(answer('agree').match(/Dirujuk jawaban/g)).toHaveLength(1);
+    expect(answer('detector_disagrees')).toContain('Bertentangan dengan jawaban');
+  });
+
+  it('is switched off with an explanation while there is no model', () => {
+    const html = render(AskPanel, { props: { ws: workspace(), onrestart: noop } }).body;
+    expect(html).toContain('Tanya jawab belum tersedia');
+    expect(html).toMatch(/<textarea[^>]*disabled/);
+  });
+});
+
+describe('finding list', () => {
+  it('shows a score only for what the AI really scored', () => {
+    const ws = workspace();
+    expect(findings(ws).match(/Skor AI/g)).toHaveLength(3);
+    ws.change('D1', { box: [0, 0, 50, 50] });
+    const html = findings(ws);
+    expect(html.match(/Skor AI/g)).toHaveLength(2);
+    expect(html).toContain('Dari AI, diubah dokter');
+    ws.preview = { id: 'D2', box: [1, 1, 60, 60] };
+    expect(findings(ws).match(/Skor AI/g)).toHaveLength(1); // already while dragging
+  });
+
+  it('lists removed AI findings with a way back', () => {
+    const ws = workspace();
+    ws.remove('D1');
+    expect(findings(ws)).toContain('Pulihkan Pleural effusion');
+  });
+
+  it('shows warnings, but nothing that names the patient', () => {
+    const html = findings(workspace());
+    expect(html).toContain('bukan tampak depan');
+    expect(html).not.toContain('RAHASIA');
+  });
+
+  it('says it when the AI found nothing, without calling it normal', () => {
+    const ws = workspace();
+    ws.ai = { ...ws.ai!, findings: [] };
+    ws.history = startHistory(EMPTY);
+    expect(findings(ws)).toContain('Ini tidak berarti foto normal');
+  });
+});
+
+describe('save state', () => {
+  const bar = (ws: Workspace) => render(SaveBar, { props: { ws, onfinish: noop, onrestart: noop } }).body;
+
+  it('tells saved from unsaved', () => {
+    const ws = workspace();
+    expect(bar(ws)).toContain('Perubahan belum disimpan');
+    const clean = new Workspace({} as Desktop);
+    expect(bar(clean)).toContain('Belum ada tinjauan tersimpan');
+    clean.saved = { revision: 2, at: new Date().toISOString(), status: 'final', reviewer: 'dr. A' };
+    expect(bar(clean)).toMatch(/Selesai ditinjau, dr\. A/);
+  });
+});

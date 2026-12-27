@@ -1,57 +1,83 @@
 import * as v from 'valibot';
-import { AnalysisSchema, type Analysis, type Health } from './contracts';
+import {
+  AnalysisSchema,
+  DetectorOutputSchema,
+  type Analysis,
+  type DetectorOutput,
+  type ERROR_CODES,
+  type Health,
+  type Review,
+  type ReviewInput,
+  type Study,
+} from './contracts';
 
-export interface AnalyzeRequest {
-  /** The file the user opened, unchanged. */
-  image: Blob;
-  question: string;
-  /** Size of the picture on screen. A response for another size is refused. */
-  width: number;
-  height: number;
-}
-
+/** See API.md. Every method checks its response before returning it. */
 export interface CxrClient {
-  analyze(request: AnalyzeRequest, signal: AbortSignal): Promise<Analysis>;
-  /** DICOM to an 8-bit PNG of the same pixel size. */
-  render(dicom: Blob, signal: AbortSignal): Promise<Blob>;
-  health(signal: AbortSignal): Promise<Health>;
+  health(signal?: AbortSignal): Promise<Health>;
+  study(file: Blob, signal?: AbortSignal): Promise<Study>;
+  render(file: Blob, signal?: AbortSignal): Promise<Blob>;
+  detect(file: Blob, study: Study, signal?: AbortSignal): Promise<DetectorOutput>;
+  analyze(file: Blob, question: string, study: Study, signal?: AbortSignal): Promise<Analysis>;
+  saveReview(study: Study, input: ReviewInput, signal?: AbortSignal): Promise<Review>;
 }
 
-export type ErrorKind = 'unreachable' | 'timeout' | 'rejected' | 'server' | 'bad_response' | 'dicom_needs_service';
+export type ErrorKind = (typeof ERROR_CODES)[number] | 'server' | 'unreachable' | 'timeout' | 'bad_response';
 
+/** Used when the service did not send its own message. */
 const MESSAGES: Record<ErrorKind, string> = {
-  unreachable: 'Layanan lokal tidak dapat dihubungi. Pastikan layanan sudah berjalan dan alamatnya benar, lalu coba lagi.',
-  timeout: 'Layanan lokal terlalu lama menjawab. Periksa apakah layanan masih bekerja, lalu coba lagi.',
-  rejected: 'Layanan menolak gambar atau pertanyaan ini. Periksa berkas dan pertanyaannya.',
-  server: 'Layanan lokal mengalami kesalahan. Lihat catatan layanan, lalu coba lagi.',
-  bad_response: 'Jawaban layanan tidak sesuai kontrak, jadi tidak ditampilkan.',
-  dicom_needs_service:
-    'Berkas DICOM belum bisa dibuka dalam mode contoh. DICOM dibaca oleh layanan lokal. Untuk mencoba tampilan, buka PNG atau JPEG.',
+  unreachable: 'Layanan tidak merespons. Jalankan ulang layanan, lalu coba lagi.',
+  timeout: 'Layanan terlalu lama menjawab. Coba lagi, atau jalankan ulang layanan.',
+  bad_response: 'Jawaban layanan tidak sesuai kontrak, jadi tidak dipakai.',
+  server: 'Layanan mengalami kesalahan. Coba lagi, atau jalankan ulang layanan.',
+  forbidden: 'Layanan menolak aplikasi ini. Jalankan ulang layanan.',
+  not_found: 'Belum ada tinjauan tersimpan untuk foto ini.',
+  conflict: 'Ada tinjauan yang lebih baru untuk foto ini.',
+  too_large: 'Berkas lebih besar dari 200 MB. Pilih berkas yang lebih kecil.',
+  not_an_image: 'Berkas ini bukan DICOM, PNG, atau JPEG yang dapat dibaca. Pilih berkas lain.',
+  unsupported_image: 'DICOM ini tidak berisi satu foto hitam-putih. Pilih berkas lain.',
+  invalid: 'Layanan menolak permintaan ini.',
+  no_model: 'Model ini belum tersedia.',
 };
 
 export class ServiceError extends Error {
   constructor(
     readonly kind: ErrorKind,
     readonly detail = '',
+    message = MESSAGES[kind],
+    /** The stored review, for a conflict. */
+    readonly current: Review | null = null,
   ) {
-    super(MESSAGES[kind]);
+    super(message);
     this.name = 'ServiceError';
+  }
+
+  /** Starting the service again may help. */
+  get restartHelps(): boolean {
+    return ['unreachable', 'timeout', 'server', 'forbidden'].includes(this.kind);
   }
 }
 
-/** Both clients pass every response through here. Nothing unchecked reaches the screen. */
-export function checkAnalysis(body: unknown, width: number, height: number): Analysis {
-  const result = v.safeParse(AnalysisSchema, body);
-  if (!result.success) {
-    const issue = result.issues[0];
-    throw new ServiceError('bad_response', `${v.getDotPath(issue) ?? 'isi'}: ${issue.message}`);
-  }
-  const { detector } = result.output;
-  if (detector.width !== width || detector.height !== height) {
+export function parse<S extends v.GenericSchema>(schema: S, body: unknown, what: string): v.InferOutput<S> {
+  const result = v.safeParse(schema, body);
+  if (result.success) return result.output;
+  const issue = result.issues[0];
+  throw new ServiceError('bad_response', `${what}: ${v.getDotPath(issue) ?? 'isi'}: ${issue.message}`);
+}
+
+/** The detector must have seen the picture that is on screen, with the same midline. */
+export function checkDetector(body: unknown, study: Study): DetectorOutput {
+  const detector = parse(DetectorOutputSchema, body, '/detect');
+  if (detector.width !== study.width || detector.height !== study.height || detector.midline_px !== study.midline_px) {
     throw new ServiceError(
       'bad_response',
-      `ukuran gambar ${width} x ${height}, ukuran di jawaban ${detector.width} x ${detector.height}`,
+      `/detect: ${detector.width} x ${detector.height}, ${detector.midline_px}; /study: ${study.width} x ${study.height}, ${study.midline_px}`,
     );
   }
-  return result.output;
+  return detector;
+}
+
+export function checkAnalysis(body: unknown, study: Study): Analysis {
+  const analysis = parse(AnalysisSchema, body, '/analyze');
+  checkDetector(analysis.detector, study);
+  return analysis;
 }

@@ -39,12 +39,12 @@ def stop_with_parent(server: uvicorn.Server) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--port", type=int, default=0)
-    p.add_argument("--reviews", type=Path, default=ROOT / "data/reviews")
+    p.add_argument("--saved", type=Path, default=ROOT / "data", help="holds reviews/ and settings/")
     a = p.parse_args()
     token = os.environ.pop("CXR_TOKEN", "")
     if not token:
         sys.exit("CXR_TOKEN is not set")
-    app = create_app(token, a.reviews)
+    app = create_app(token, a.saved)
     listener = socket.socket()
     listener.bind(("127.0.0.1", a.port))
     config = uvicorn.Config(

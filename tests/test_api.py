@@ -23,7 +23,7 @@ BASE = "http://127.0.0.1:8000"
 
 
 def client(tmp_path, **kwargs):
-    asgi = service.create_app(TOKEN, tmp_path / "reviews", **kwargs)
+    asgi = service.create_app(TOKEN, tmp_path, **kwargs)
     headers = {"X-CXR-Token": TOKEN}
     return TestClient(asgi, base_url=BASE, headers=headers, raise_server_exceptions=False)
 
@@ -247,6 +247,22 @@ def test_two_saves_at_once_cannot_both_win(tmp_path):
     assert sorted(codes) == [200] + [409] * 7
 
 
+def test_priorities(tmp_path):
+    c = client(tmp_path)
+    empty = {"revision": 0, "saved_at": None, "set_by": "", "levels": {}}
+    assert c.get("/priorities").json() == empty
+    new = {"base_revision": 0, "set_by": "dr. A", "levels": {"Pneumothorax": "high"}}
+    stored = c.put("/priorities", json=new).json()
+    assert stored["revision"] == 1 and stored["levels"] == new["levels"]
+    assert client(tmp_path).get("/priorities").json() == stored
+    r = c.put("/priorities", json=new)
+    assert (r.status_code, r.json()["current"]) == (409, stored)
+    for bad in ({"set_by": " "}, {"levels": {"Flu": "high"}}, {"levels": {"ILD": "urgent"}}):
+        r = c.put("/priorities", json={**new, "base_revision": 1, **bad})
+        assert (r.status_code, r.json()["code"]) == (422, "invalid")
+    assert c.get("/priorities").json() == stored
+
+
 def finding(**changes):
     return review(findings=[{**review()["findings"][0], **changes}])
 
@@ -282,7 +298,7 @@ def test_review_address_must_be_a_hash(tmp_path):
 
 def test_real_process_starts_and_stops_with_the_app(tmp_path):
     env = {**os.environ, "CXR_TOKEN": TOKEN}
-    command = [sys.executable, "-m", "cxr.api", "--reviews", str(tmp_path)]
+    command = [sys.executable, "-m", "cxr.api", "--saved", str(tmp_path)]
     process = subprocess.Popen(
         command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )

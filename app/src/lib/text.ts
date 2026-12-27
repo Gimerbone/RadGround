@@ -1,5 +1,6 @@
-/** What the screen says about a result. */
-import type { CheckedAnswer, Finding, VlmAnswer } from './contracts';
+/** Wording that more than one component needs, or that follows from data. */
+import { FINDINGS, type CheckedAnswer, type Finding, type Label, type Study, type VlmAnswer } from './contracts';
+import type { Origin } from './review';
 
 const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string> = {
   not_located: 'Jawaban menyatakan ada, tetapi detektor tidak menemukan lokasinya.',
@@ -39,15 +40,81 @@ export function roleOf(id: string, checked: CheckedAnswer): Role {
 export const ROLE_TEXT: Record<Role, string> = {
   cited: 'Dirujuk jawaban',
   disputed: 'Bertentangan dengan jawaban',
-  other: 'Tidak dirujuk',
+  other: 'Tidak dirujuk jawaban',
 };
 
 export const sideText = (side: Finding['side']) => (side === 'tengah' ? 'garis tengah' : `${side} pasien`);
 export const scoreText = (score: number) => score.toFixed(2).replace('.', ',');
 
+export const placeText = (f: Pick<Finding, 'side' | 'zone'>) => `${sideText(f.side)}, zona ${f.zone}`;
+
+export const ORIGIN_TEXT: Record<Origin, string> = {
+  ai: 'Dari AI, belum diubah',
+  ai_edited: 'Dari AI, diubah dokter',
+  doctor: 'Ditambahkan dokter',
+};
+
+export const KIND_TEXT: Record<Study['kind'], string> = { dicom: 'DICOM', png: 'PNG', jpeg: 'JPEG' };
+
+const timeOfDay = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
+const dayAndTime = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+export function whenText(iso: string, now = new Date()): string {
+  const time = new Date(iso);
+  return (time.toDateString() === now.toDateString() ? timeOfDay : dayAndTime).format(time);
+}
+
+/**
+ * Indonesian words that also find a name in the search box. The names themselves stay as the
+ * dataset writes them. Same list as `_ALIASES` in src/cxr/labels.py.
+ */
+export const ALIASES: Record<Label, string[]> = {
+  'Aortic enlargement': ['pembesaran aorta', 'pelebaran aorta', 'aorta melebar', 'aorta membesar'],
+  Atelectasis: ['atelektasis'],
+  Calcification: ['kalsifikasi'],
+  Cardiomegaly: ['kardiomegali', 'pembesaran jantung', 'jantung membesar'],
+  Consolidation: ['konsolidasi'],
+  ILD: ['interstitial lung disease', 'penyakit paru interstisial'],
+  Infiltration: ['infiltrasi', 'infiltrat'],
+  'Lung Opacity': ['opasitas paru', 'paru-paru opacity', 'opasitas', 'opacity'],
+  'Nodule/Mass': ['nodul/massa', 'nodule/massa', 'nodul', 'nodule', 'massa', 'mass'],
+  'Other lesion': ['lesi lain', 'lesi lainnya'],
+  'Pleural effusion': ['efusi pleura', 'cairan pleura'],
+  'Pleural thickening': ['penebalan pleura'],
+  Pneumothorax: ['pneumotoraks'],
+  'Pulmonary fibrosis': ['fibrosis paru', 'fibrosis pulmonal'],
+};
+
+export function searchLabels(query: string): Label[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return FINDINGS.filter((label) => {
+    const names = [label.toLowerCase(), ...ALIASES[label]];
+    return words.every((word) => names.some((name) => name.includes(word)));
+  });
+}
+
 export const EXAMPLE_QUESTIONS = [
+  'Kelainan apa yang tampak pada foto ini?',
   'Apakah ada efusi pleura?',
   'Apakah ada pembesaran jantung?',
-  'Kelainan apa yang tampak pada foto ini?',
   'Di mana letak nodul?',
+];
+
+export const SHORTCUTS: [string, string][] = [
+  ['Buka berkas', 'Ctrl O'],
+  ['Simpan draf', 'Ctrl S'],
+  ['Urungkan, ulangi', 'Ctrl Z, Ctrl Y'],
+  ['Pilih dan ubah kotak', 'V'],
+  ['Tambah temuan', 'N'],
+  ['Geser foto', 'H'],
+  ['Kecerahan dan kontras', 'W'],
+  ['Balik hitam-putih', 'X'],
+  ['Perbesar, perkecil', '+, -'],
+  ['Seluruh foto, ukuran asli', 'F, 1'],
+  ['Kotak asli AI', 'A'],
+  ['Rincian berkas', 'I'],
+  ['Geser kotak terpilih', 'Panah'],
+  ['Geser lebih jauh', 'Shift Panah'],
+  ['Hapus kotak terpilih', 'Delete'],
+  ['Batalkan, lepas pilihan', 'Esc'],
 ];

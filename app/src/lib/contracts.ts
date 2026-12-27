@@ -1,7 +1,7 @@
 /**
  * Runtime schemas and types for what the service returns. They mirror src/cxr/contracts.py
- * (A, B) and src/cxr/checker.py (C). tests/contracts.test.ts compares them with fixtures that
- * the Python code generated.
+ * (A, B), src/cxr/checker.py (C) and API.md (the rest). tests/contracts.test.ts compares A, B
+ * and C with fixtures that the Python code generated.
  */
 import * as v from 'valibot';
 import { isInside, patientSide, zone, type Box } from './geometry';
@@ -25,6 +25,11 @@ export const FINDINGS = [
 
 /** Always shown from here, so it cannot go missing with a bad response. */
 export const DISCLAIMER = 'Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter.';
+
+export const NOTE_LIMIT = 4000;
+export const REVIEWER_LIMIT = 100;
+export const QUESTION_LIMIT = 500;
+export const FILE_LIMIT = 200 * 1024 * 1024;
 
 const finite = v.pipe(v.number(), v.finite());
 const size = v.pipe(v.number(), v.integer(), v.minValue(1));
@@ -116,14 +121,105 @@ export const AnalysisSchema = v.pipe(
   ),
 );
 
-export const HealthSchema = v.object({
+const modelName = v.nullable(v.pipe(v.string(), v.minLength(1)));
+
+export const HealthSchema = v.strictObject({
   status: v.literal('ok'),
-  models: v.object({ detector: v.string(), vlm: v.string() }),
+  models: v.strictObject({ detector: modelName, vlm: modelName }),
 });
 
+export const ReviewFindingSchema = v.strictObject({
+  id: v.pipe(v.string(), v.regex(/^D[1-9]\d*$/)),
+  label: v.picklist(FINDINGS),
+  box_xyxy_px: FindingSchema.entries.box_xyxy_px,
+  side: FindingSchema.entries.side,
+  zone: FindingSchema.entries.zone,
+  note: v.pipe(v.string(), v.maxLength(NOTE_LIMIT)),
+  ai_id: v.nullable(FindingSchema.entries.id),
+});
+
+const studyId = v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/));
+
+/** The doctor's version, as the service stores it. */
+export const ReviewSchema = v.pipe(
+  v.strictObject({
+    study_id: studyId,
+    revision: size,
+    saved_at: v.pipe(v.string(), v.check((text) => !Number.isNaN(Date.parse(text)), 'not a time')),
+    width: size,
+    height: size,
+    midline_px: v.nullable(finite),
+    status: v.picklist(['draft', 'final']),
+    reviewer: v.pipe(v.string(), v.maxLength(REVIEWER_LIMIT)),
+    note: v.pipe(v.string(), v.maxLength(NOTE_LIMIT)),
+    findings: v.array(ReviewFindingSchema),
+    ai: v.nullable(DetectorOutputSchema),
+  }),
+  v.check((r) => new Set(r.findings.map((f) => f.id)).size === r.findings.length, 'finding IDs must be unique'),
+  v.check((r) => r.midline_px === null || (0 < r.midline_px && r.midline_px < r.width), 'midline is outside the image'),
+  v.check(
+    (r) => r.findings.every((f) => isInside(f.box_xyxy_px as Box, r.width, r.height)),
+    'box is empty, inverted or outside the image',
+  ),
+  v.check(
+    (r) =>
+      r.findings.every(
+        (f) =>
+          f.side === patientSide(f.box_xyxy_px as Box, r.width, r.midline_px) && f.zone === zone(f.box_xyxy_px as Box, r.height),
+      ),
+    'side or zone does not match the box',
+  ),
+  v.check((r) => r.status !== 'final' || r.reviewer.trim() !== '', 'a final review needs a reviewer'),
+  v.check((r) => !r.ai || (r.ai.width === r.width && r.ai.height === r.height), 'the AI version is of another picture'),
+  v.check(
+    (r) => r.findings.every((f) => f.ai_id === null || r.ai?.findings.some((source) => source.id === f.ai_id)),
+    'ai_id points to nothing',
+  ),
+);
+
+const TagSchema = v.strictObject({ tag: v.string(), name: v.string(), value: v.string() });
+
+export const StudySchema = v.pipe(
+  v.strictObject({
+    study_id: studyId,
+    kind: v.picklist(['dicom', 'png', 'jpeg']),
+    width: size,
+    height: size,
+    midline_px: v.nullable(finite),
+    warnings: v.array(v.string()),
+    tag_groups: v.array(v.strictObject({ title: v.string(), tags: v.array(TagSchema) })),
+    all_tags: v.array(TagSchema),
+    review: v.nullable(ReviewSchema),
+  }),
+  v.check((s) => s.midline_px === null || (0 < s.midline_px && s.midline_px < s.width), 'midline is outside the image'),
+  v.check(
+    ({ review, ...s }) => !review || (review.study_id === s.study_id && review.width === s.width && review.height === s.height),
+    'the review is of another picture',
+  ),
+);
+
+export const ERROR_CODES = [
+  'forbidden',
+  'not_found',
+  'conflict',
+  'too_large',
+  'not_an_image',
+  'unsupported_image',
+  'invalid',
+  'no_model',
+] as const;
+
+/** Extra fields are allowed: a conflict also carries `current`, checked on its own. */
+export const ErrorSchema = v.object({ code: v.picklist(ERROR_CODES), message: v.pipe(v.string(), v.minLength(1)) });
+
+export type Label = (typeof FINDINGS)[number];
 export type Finding = v.InferOutput<typeof FindingSchema>;
 export type DetectorOutput = v.InferOutput<typeof DetectorOutputSchema>;
 export type VlmAnswer = v.InferOutput<typeof VlmAnswerSchema>;
 export type CheckedAnswer = v.InferOutput<typeof CheckedAnswerSchema>;
 export type Analysis = v.InferOutput<typeof AnalysisSchema>;
 export type Health = v.InferOutput<typeof HealthSchema>;
+export type Tag = v.InferOutput<typeof TagSchema>;
+export type Study = v.InferOutput<typeof StudySchema>;
+export type Review = v.InferOutput<typeof ReviewSchema>;
+export type ReviewInput = Omit<Review, 'study_id' | 'revision' | 'saved_at'> & { base_revision: number };

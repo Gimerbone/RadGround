@@ -1,345 +1,511 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
-  import Result from './components/Result.svelte';
-  import Source, { type Mode } from './components/Source.svelte';
-  import Viewer from './components/Viewer.svelte';
-  import { ServiceError, type CxrClient } from './lib/client';
-  import { DISCLAIMER, type Analysis } from './lib/contracts';
-  import type { Box } from './lib/geometry';
-  import { createHttpClient, DEFAULT_BASE_URL, parseBaseUrl } from './lib/http';
-  import { imageKind } from './lib/imageFile';
-  import { createMockClient, type ScenarioId } from './lib/mock';
-  import { EXAMPLE_QUESTIONS } from './lib/text';
+  import AskPanel from './components/AskPanel.svelte';
+  import DetailsDrawer from './components/DetailsDrawer.svelte';
+  import FindingsPanel from './components/FindingsPanel.svelte';
+  import Icon from './components/Icon.svelte';
+  import ProblemNote from './components/ProblemNote.svelte';
+  import ReviewDialogs from './components/ReviewDialogs.svelte';
+  import SaveBar from './components/SaveBar.svelte';
+  import SettingsDialog from './components/SettingsDialog.svelte';
+  import ToolRail from './components/ToolRail.svelte';
+  import Viewer, { type Tool } from './components/Viewer.svelte';
+  import { DISCLAIMER } from './lib/contracts';
+  import { CLOSE_EVENT, desktop } from './lib/desktop';
+  import { NEUTRAL, type Display } from './lib/display';
+  import { moveBox } from './lib/edit';
+  import { answerBoxes, PENDING_KEY, reviewBoxes } from './lib/film';
+  import { KIND_TEXT } from './lib/text';
+  import { Workspace } from './lib/workspace.svelte';
 
-  interface OpenImage {
-    file: Blob;
-    name: string;
-    url: string;
-    width: number;
-    height: number;
-  }
-  interface Problem {
-    message: string;
-    detail?: string;
-  }
+  const ws = new Workspace(desktop);
+  void ws.connect();
 
-  let mode = $state<Mode>('mock');
-  let scenario = $state<ScenarioId>('agree');
-  let baseUrl = $state(DEFAULT_BASE_URL);
-  const client = $derived<CxrClient | null>(
-    mode === 'mock' ? createMockClient(() => scenario) : parseBaseUrl(baseUrl) ? createHttpClient(baseUrl) : null,
-  );
-
-  let image = $state.raw<OpenImage | null>(null);
-  let question = $state('');
-  let result = $state.raw<{ analysis: Analysis; question: string } | null>(null);
-  let problem = $state.raw<Problem | null>(null);
-  let busy = $state<'opening' | 'analyzing' | null>(null);
-  let active = $state<string | null>(null);
-  let showOthers = $state(true);
-  let dropping = $state(false);
   let picker: HTMLInputElement;
   let viewer = $state<ReturnType<typeof Viewer>>();
+  let tool = $state<Tool>('select');
+  let display = $state.raw<Display>(NEUTRAL);
+  let originals = $state(false);
+  let zoom = $state(100);
+  let tab = $state<'findings' | 'ask'>('findings');
+  let details = $state(false);
+  let settings = $state(false);
+  let finishing = $state(false);
+  let dropping = $state(false);
 
-  // One job at a time. Starting another, or cancelling, makes the old one unable to write.
-  let job: AbortController | null = null;
+  const current = $derived(ws.current);
+  const showsAnswer = $derived(tab === 'ask' && ws.answer !== null);
+  const boxes = $derived(
+    showsAnswer
+      ? answerBoxes(ws.answer!.analysis)
+      : reviewBoxes(ws.edits.findings, ws.ai, ws.pending, originals, (finding) => ws.boxOf(finding)),
+  );
+  const dialogOpen = $derived(settings || finishing || ws.conflict !== null || ws.leaving !== null);
 
-  function stop() {
-    job?.abort();
-    job = null;
-    busy = null;
-  }
+  // Every new picture starts fresh: nothing private stays open, no odd contrast is left over.
+  $effect(() => {
+    void current;
+    tool = 'select';
+    display = NEUTRAL;
+    originals = details = finishing = false;
+    tab = 'findings';
+  });
 
-  function clearResult() {
-    stop();
-    result = null;
-    problem = null;
-    active = null;
-  }
+  $effect(() => ws.reportUnsaved(ws.dirty));
 
-  async function run(kind: 'opening' | 'analyzing', work: (signal: AbortSignal) => Promise<() => void>) {
-    clearResult();
-    const own = new AbortController();
-    job = own;
-    busy = kind;
-    try {
-      const commit = await work(own.signal);
-      if (job === own) commit();
-    } catch (error) {
-      if (job === own) {
-        problem =
-          error instanceof ServiceError
-            ? { message: error.message, detail: error.detail }
-            : { message: 'Terjadi kesalahan yang tidak dikenal.', detail: String(error) };
-      }
-    } finally {
-      if (job === own) stop();
-    }
-  }
-
-  function openFile(file: File) {
-    return run('opening', async (signal) => {
-      const kind = await imageKind(file);
-      if (!kind) return () => (problem = { message: 'Berkas ini bukan PNG, JPEG, atau DICOM. Pilih berkas lain.' });
-      if (kind === 'dicom' && !client) return () => (problem = { message: 'Isi alamat layanan lokal yang benar untuk membuka DICOM.' });
-      const url = URL.createObjectURL(kind === 'dicom' ? await client!.render(file, signal) : file);
-      const loaded = new Image();
-      loaded.src = url;
-      try {
-        await loaded.decode();
-      } catch {
-        URL.revokeObjectURL(url);
-        return () => (problem = { message: 'Gambar tidak dapat dibaca. Berkas mungkin rusak.' });
-      }
-      if (signal.aborted) URL.revokeObjectURL(url);
-      return () => {
-        if (image) URL.revokeObjectURL(image.url);
-        image = { file, name: file.name, url, width: loaded.naturalWidth, height: loaded.naturalHeight };
-      };
-    });
-  }
-
-  function ask(event: SubmitEvent) {
-    event.preventDefault();
-    const asked = question.trim();
-    if (!image || !client || !asked) return;
-    const { file, width, height } = image;
-    const service = client;
-    void run('analyzing', async (signal) => {
-      const analysis = await service.analyze({ image: file, question: asked, width, height }, signal);
-      return () => (result = { analysis, question: asked });
-    });
-  }
+  const restart = () => void ws.connect(true);
 
   function onpick() {
     const file = picker.files?.[0];
     picker.value = ''; // so the same file can be picked again
-    if (file) void openFile(file);
+    if (file) void ws.openFile(file);
+  }
+
+  function startDrawing() {
+    tab = 'findings';
+    tool = tool === 'draw' ? 'select' : 'draw';
+  }
+
+  function placePending(box: typeof ws.pending) {
+    ws.select(null);
+    ws.pending = box;
+    tab = 'findings';
+    tool = 'select';
+  }
+
+  function escape() {
+    if (details) details = false;
+    else if (ws.pending) ws.pending = null;
+    else if (tool !== 'select') tool = 'select';
+    else ws.select(null);
+  }
+
+  function arrow(dx: number, dy: number, far: boolean) {
+    const finding = showsAnswer ? undefined : ws.selectedFinding;
+    if (!finding || !viewer || !current) return viewer?.panBy(-dx * 60, -dy * 60);
+    const step = viewer.nudgeStep() * (far ? 10 : 1);
+    ws.change(finding.id, { box: moveBox(finding.box, dx * step, dy * step, current.study) }, 'nudge');
+  }
+
+  const PLAIN_KEYS: Record<string, () => void> = {
+    v: () => (tool = 'select'),
+    n: startDrawing,
+    h: () => (tool = 'pan'),
+    w: () => (tool = tool === 'window' ? 'select' : 'window'),
+    x: () => (display = { ...display, invert: !display.invert }),
+    a: () => ws.ai && !showsAnswer && (originals = !originals),
+    i: () => (details = !details),
+    f: () => viewer?.fit(),
+    '1': () => viewer?.actualSize(),
+    '+': () => viewer?.zoomBy(1.25),
+    '=': () => viewer?.zoomBy(1.25),
+    '-': () => viewer?.zoomBy(0.8),
+    delete: () => ws.selected && !showsAnswer && ws.remove(ws.selected),
+    escape,
+  };
+  const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+
+  function onkeydown(event: KeyboardEvent) {
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey && !event.altKey) {
+      if (dialogOpen && key !== 'o' && key !== 's') return;
+      const typing = isTextField(event.target);
+      const redo = key === 'y' || (key === 'z' && event.shiftKey);
+      if (key === 'o') dialogOpen || picker.click();
+      else if (key === 's') dialogOpen || saveDraft();
+      else if ((key === 'z' || key === 'y') && !typing && current && !showsAnswer) redo ? ws.redo() : ws.undo();
+      else return;
+      event.preventDefault();
+      return;
+    }
+    if (event.altKey || event.metaKey || dialogOpen || !current) return;
+    if (isTextField(event.target)) {
+      if (key === 'escape') (event.target as HTMLElement).blur();
+      return;
+    }
+    // Sliders, tabs and lists use the arrow keys themselves.
+    const ownsArrows = (event.target as Element).closest('input, [role=tablist], .drawer');
+    const direction = ARROWS[key];
+    if (direction ? ownsArrows : !PLAIN_KEYS[key]) return;
+    event.preventDefault();
+    if (direction) arrow(...direction, event.shiftKey);
+    else PLAIN_KEYS[key]!();
+  }
+
+  function saveDraft() {
+    if (current && !(ws.saved && !ws.dirty)) void ws.save('draft');
+  }
+
+  const isTextField = (target: EventTarget | null) =>
+    target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && !['range', 'checkbox'].includes(target.type));
+
+  function ondragover(event: DragEvent) {
+    event.preventDefault();
+    dropping = !dialogOpen && (event.dataTransfer?.types.includes('Files') ?? false);
   }
 
   function ondrop(event: DragEvent) {
     event.preventDefault(); // otherwise the window would navigate to the dropped file
     dropping = false;
     const file = event.dataTransfer?.files[0];
-    if (file) void openFile(file);
+    if (file && !dialogOpen) void ws.openFile(file);
   }
 
-  function ondragover(event: DragEvent) {
-    event.preventDefault();
-    dropping = event.dataTransfer?.types.includes('Files') ?? false;
+  // For a reload. Closing the window is handled with main.rs, see CLOSE_EVENT.
+  function onbeforeunload(event: BeforeUnloadEvent) {
+    if (ws.dirty) event.preventDefault();
   }
 
-  $effect(() => () => untrack(() => image && URL.revokeObjectURL(image.url)));
+  function listenForClose() {
+    const close = () => void ws.closeWindow();
+    window.addEventListener(CLOSE_EVENT, close);
+    return () => window.removeEventListener(CLOSE_EVENT, close);
+  }
+
+  function switchTab(event: KeyboardEvent) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    tab = tab === 'findings' ? 'ask' : 'findings';
+    document.getElementById(`tab-${tab}`)?.focus();
+  }
 </script>
 
-<svelte:window {ondrop} {ondragover} ondragleave={(e) => e.relatedTarget === null && (dropping = false)} />
+<svelte:window
+  {onkeydown}
+  {ondrop}
+  {ondragover}
+  ondragleave={(event) => event.relatedTarget === null && (dropping = false)}
+  {onbeforeunload}
+/>
+<svelte:document
+  oncontextmenu={(event) => {
+    // The browser menu offers "reload", which would drop the open picture.
+    if (!isTextField(event.target) && !window.getSelection()?.toString()) event.preventDefault();
+  }}
+/>
 
-<input class="hidden" type="file" accept=".png,.jpg,.jpeg,.dcm,.dicom" bind:this={picker} onchange={onpick} tabindex="-1" aria-hidden="true" />
+<div class="app" {@attach listenForClose}>
+  <input class="sr" type="file" accept=".dcm,.dicom,.png,.jpg,.jpeg,application/dicom" bind:this={picker} onchange={onpick} tabindex="-1" aria-hidden="true" />
 
-<Source bind:mode bind:scenario bind:baseUrl {client} onchange={clearResult} />
+  <header>
+    <button type="button" class="plain" onclick={() => picker.click()} data-tip="Buka berkas" data-key="Ctrl O" data-side="below-start">
+      <Icon name="open" /> Buka
+    </button>
+    {#if current}
+      <!-- Not the file name: it often holds the patient's name. It is in the details. -->
+      <p>
+        {#if ws.demo}<strong class="demo">Demo: gambar dan temuan buatan</strong>{:else}
+          Foto {KIND_TEXT[current.study.kind]}, {current.study.width} x {current.study.height}
+        {/if}
+      </p>
+    {/if}
+    <span class="space"></span>
+    {#if current && ws.service.kind === 'starting'}
+      <span role="status" class="soft">Menyiapkan layanan</span>
+    {:else if current && ws.service.kind === 'failed'}
+      <span role="alert" class="stopped" title={ws.service.message}><Icon name="warn" size={16} /> Layanan tidak berjalan</span>
+      <button type="button" onclick={restart}>Coba lagi</button>
+    {/if}
+    {#if current}
+      <button
+        type="button"
+        class="plain"
+        aria-pressed={details}
+        onclick={() => (details = !details)}
+        data-tip="Rincian berkas"
+        data-key="I"
+        data-side="below"
+      >
+        <Icon name="info" /> Rincian
+      </button>
+    {/if}
+    <button type="button" class="icon plain" aria-label="Pengaturan" onclick={() => (settings = true)} data-tip="Pengaturan" data-key="" data-side="below">
+      <Icon name="settings" />
+    </button>
+  </header>
 
-<main>
-  <div class="film">
-    {#if image}
-      {#key image.url}
-        <Viewer bind:this={viewer} {image} analysis={result?.analysis ?? null} {showOthers} bind:active mock={mode === 'mock'} />
-      {/key}
-    {:else}
-      <div class="empty">
-        <h1>Buka foto rontgen dada</h1>
-        <p>Foto harus tampak depan (PA atau AP). Letakkan berkas PNG atau JPEG di sini, atau pilih dari komputer.</p>
-        <button type="button" class="primary" onclick={() => picker.click()}>Pilih gambar</button>
+  <!-- The first column is kept free for the case list of the batch review. -->
+  <main>
+    {#if current}
+      <ToolRail
+        {tool}
+        disabled={false}
+        editable={!showsAnswer}
+        canUndo={ws.history.past.length > 0 && !showsAnswer}
+        canRedo={ws.history.future.length > 0 && !showsAnswer}
+        invert={display.invert}
+        originals={originals && !showsAnswer}
+        hasAi={ws.ai !== null && !showsAnswer}
+        ontool={(next) => (next === 'draw' ? startDrawing() : (tool = next))}
+        onundo={ws.undo}
+        onredo={ws.redo}
+        onzoom={(factor) => viewer?.zoomBy(factor)}
+        onfit={() => viewer?.fit()}
+        onactual={() => viewer?.actualSize()}
+        oninvert={() => (display = { ...display, invert: !display.invert })}
+        onoriginals={() => (originals = !originals)}
+      />
+    {/if}
+
+    <div class="film">
+      {#if current}
+        {#key current.url}
+          <Viewer
+            bind:this={viewer}
+            image={{ url: current.url, width: current.study.width, height: current.study.height }}
+            midline={ws.midline}
+            {boxes}
+            editable={!showsAnswer}
+            selected={ws.pending && !showsAnswer ? PENDING_KEY : ws.selected}
+            bind:hovered={ws.hovered}
+            {tool}
+            bind:display
+            bind:zoom
+            onselect={(key) => key !== PENDING_KEY && !showsAnswer && ws.select(key)}
+            onpreview={(preview) => (ws.preview = preview?.id === PENDING_KEY ? null : preview)}
+            onchange={(key, box) => (key === PENDING_KEY ? (ws.pending = box) : ws.change(key, { box }))}
+            ondraw={placePending}
+          />
+        {/key}
+      {:else}
+        <div class="empty">
+          {#if ws.opening || ws.queued}
+            <h1>Membuka foto</h1>
+            <p>{ws.queued ? 'Menunggu layanan siap.' : 'Membaca berkas.'}</p>
+            <progress aria-label="Membuka foto"></progress>
+          {:else if ws.service.kind === 'starting'}
+            <h1>Menyiapkan layanan</h1>
+            <p>Biasanya beberapa detik. Layanan ini berjalan di komputer Anda saja.</p>
+            <progress aria-label="Menyiapkan layanan"></progress>
+          {:else if ws.service.kind === 'failed'}
+            <h1>Layanan tidak berjalan</h1>
+            <p role="alert">{ws.service.message}</p>
+            <button type="button" class="primary" onclick={restart}>Coba lagi</button>
+            {#if ws.service.detail}<details><summary>Rincian teknis</summary><pre>{ws.service.detail}</pre></details>{/if}
+          {:else}
+            <h1>Buka foto rontgen dada</h1>
+            <p>Letakkan berkas DICOM, PNG, atau JPEG di sini. Foto harus tampak depan (PA atau AP).</p>
+            <button type="button" class="primary" onclick={() => picker.click()}>Pilih berkas</button>
+          {/if}
+        </div>
+      {/if}
+      {#if current && ws.opening}<p class="busy" role="status">Membuka foto</p>{/if}
+      {#if ws.problem}
+        <div class="over"><ProblemNote problem={ws.problem} onrestart={restart} onclose={() => (ws.problem = null)} /></div>
+      {/if}
+      {#if dropping}<div class="drop">Lepaskan untuk membuka</div>{/if}
+    </div>
+
+    {#if current}
+      <div class="panel">
+        <div class="tabs" role="tablist" tabindex="-1" onkeydown={switchTab}>
+          {#each [['findings', 'Temuan'], ['ask', 'Tanya jawab']] as const as [id, name] (id)}
+            <button
+              type="button"
+              role="tab"
+              id="tab-{id}"
+              aria-selected={tab === id}
+              aria-controls="panel"
+              tabindex={tab === id ? 0 : -1}
+              onclick={() => (tab = id)}>{name}</button
+            >
+          {/each}
+        </div>
+        <div class="content" id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
+          {#if tab === 'findings'}
+            <FindingsPanel
+              {ws}
+              drawing={tool === 'draw'}
+              onadd={startDrawing}
+              onaddmiddle={() => viewer && placePending(viewer.middleBox())}
+              onreveal={(box) => viewer?.reveal(box)}
+              onrestart={restart}
+            />
+          {:else}
+            <AskPanel {ws} onrestart={restart} />
+          {/if}
+        </div>
+        <SaveBar {ws} onfinish={() => (finishing = true)} onrestart={restart} />
       </div>
     {/if}
-    {#if dropping}<div class="drop">Lepaskan untuk membuka</div>{/if}
-  </div>
 
-  <aside>
-    {#if image}
-      <div class="file">
-        <span title={image.name}>{image.name}</span>
-        <button type="button" onclick={() => picker.click()}>Ganti gambar</button>
-      </div>
+    {#if details && current}
+      <DetailsDrawer {current} onclose={() => (details = false)} />
     {/if}
+  </main>
 
-    <form onsubmit={ask}>
-      <label for="question">Pertanyaan</label>
-      <textarea
-        id="question"
-        rows="2"
-        maxlength="500"
-        placeholder="Tulis pertanyaan tentang foto ini"
-        bind:value={question}
-        onkeydown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
-          }
-        }}
-      ></textarea>
-      <div class="examples">
-        {#each EXAMPLE_QUESTIONS as example (example)}
-          <button type="button" onclick={() => (question = example)}>{example}</button>
-        {/each}
-      </div>
-      <button class="primary" disabled={!image || !client || !question.trim() || busy !== null}>Tanyakan</button>
-      {#if !image}<span class="hint">Buka gambar dulu.</span>{/if}
-    </form>
-
-    {#if busy}
-      <div class="busy" role="status">
-        <span>{busy === 'opening' ? 'Membuka gambar' : 'Memeriksa foto dan menyusun jawaban'}</span>
-        <progress></progress>
-        <button type="button" onclick={stop}>Batalkan</button>
-      </div>
+  <footer>
+    <span>{DISCLAIMER}</span>
+    {#if current}
+      {#if showsAnswer}<span>Kotak pada foto: temuan AI untuk jawaban ini</span>{/if}
+      <span class="zoom">Zum {zoom}%</span>
     {/if}
+  </footer>
+</div>
 
-    {#if problem}
-      <div class="problem" role="alert">
-        <p>{problem.message}</p>
-        {#if problem.detail}<details><summary>Rincian teknis</summary>{problem.detail}</details>{/if}
-      </div>
-    {/if}
-
-    {#if result}
-      <!-- The flag and the answer must be in sight without scrolling. -->
-      <div {@attach (node) => node.scrollIntoView()}>
-        <Result
-          analysis={result.analysis}
-          question={result.question}
-          mock={mode === 'mock'}
-          bind:active
-          bind:showOthers
-          onfocus={(finding) => viewer?.focus(finding.box_xyxy_px as Box)}
-        />
-      </div>
-    {/if}
-  </aside>
-</main>
-
-<footer>{DISCLAIMER}</footer>
+{#if settings}<SettingsDialog {ws} onclose={() => (settings = false)} onrestart={restart} />{/if}
+<ReviewDialogs {ws} bind:finishing />
 
 <style>
-  main {
+  .app {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(320px, 32vw, 440px);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100%;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  header p {
+    padding-left: 10px;
+    border-left: 1px solid var(--line);
+    color: var(--soft);
+    white-space: nowrap;
+  }
+  .space {
+    flex: 1;
+  }
+  .soft {
+    color: var(--soft);
+  }
+  header [aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .stopped {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--warn);
+  }
+  .demo {
+    padding: 3px 10px;
+    border: 2px dashed var(--warn);
+    color: var(--warn);
+    font-weight: 600;
+  }
+  main {
+    position: relative;
+    display: grid;
+    grid-template-columns: [cases] auto [tools] auto [film] minmax(0, 1fr) [panel] auto;
     min-height: 0;
   }
+  main > :global(.rail) {
+    grid-column: tools;
+  }
   .film {
+    grid-column: film;
     position: relative;
-    background: #000;
-    color: #fff;
+    min-width: 0;
+    background: var(--film);
+  }
+  .panel {
+    grid-column: panel;
+    display: flex;
+    flex-direction: column;
+    width: var(--panel);
     min-height: 0;
+    border-left: 1px solid var(--line);
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs button {
+    height: 38px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    color: var(--soft);
+  }
+  .tabs button:focus-visible {
+    outline-offset: -3px;
+  }
+  .tabs [aria-selected='true'] {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
   .empty {
     position: absolute;
     inset: 0;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: flex-start;
-    padding: 0 max(24px, 12%);
+    justify-content: center;
+    max-width: 620px;
+    margin: 0 auto;
+    padding: 24px;
   }
-  .empty h1 {
-    margin: 0;
-    font: 600 clamp(30px, 4vw, 48px)/1.1 var(--display);
+  h1 {
+    font: 600 34px/1.2 var(--mark);
   }
   .empty p {
-    max-width: 46ch;
-    margin: 14px 0 22px;
-    font-size: 17px;
+    max-width: 52ch;
+    margin: 10px 0 20px;
+    color: var(--soft);
+    font-size: 16px;
+  }
+  .empty progress {
+    max-width: 320px;
+  }
+  .empty details {
+    width: 100%;
+    margin-top: 18px;
+  }
+  pre {
+    max-height: 200px;
+    overflow: auto;
+    font: 12px/1.4 Consolas, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .busy {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 4px 12px;
+    background: var(--chrome);
+  }
+  .over {
+    position: absolute;
+    z-index: 5;
+    left: 50%;
+    bottom: 16px;
+    width: min(460px, calc(100% - 32px));
+    transform: translateX(-50%);
   }
   .drop {
     position: absolute;
+    z-index: 10;
     inset: 0;
     display: grid;
     place-items: center;
+    border: 3px dashed var(--accent);
     background: rgb(0 0 0 / 0.75);
-    border: 4px solid var(--cited);
-    font: 600 30px var(--display);
+    font: 600 26px var(--mark);
     pointer-events: none;
   }
-  aside {
-    overflow-y: auto;
-    min-height: 0;
-  }
-  .file {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 20px 0;
-  }
-  .file span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .file button {
-    flex: none;
-  }
-  form {
-    padding: 16px 20px 18px;
-  }
-  form label {
-    font: 600 18px var(--display);
-  }
-  textarea {
-    display: block;
-    width: 100%;
-    margin: 6px 0 8px;
-    resize: vertical;
-  }
-  .examples {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 14px;
-  }
-  .examples button {
-    font-size: 14px;
-    padding: 3px 8px;
-  }
-  .hint {
-    margin-left: 10px;
-    color: var(--ink-soft);
-  }
-  .busy,
-  .problem {
-    padding: 14px 20px;
-    border-top: 1px solid var(--edge);
-  }
-  .busy progress {
-    display: block;
-    width: 100%;
-    margin: 8px 0 10px;
-    accent-color: var(--ink);
-  }
-  .problem {
-    background: #fff;
-    border-left: 8px solid var(--error);
-  }
-  .problem p {
-    margin: 0;
-  }
-  .problem details {
-    margin-top: 8px;
-    font-size: 14px;
-    overflow-wrap: anywhere;
-  }
   footer {
-    padding: 8px 20px;
-    background: var(--ink);
-    color: #fff;
-    font: 600 16px/1.3 var(--display);
+    display: flex;
+    gap: 24px;
+    justify-content: space-between;
+    padding: 3px 12px 4px;
+    border-top: 1px solid var(--line);
+    color: var(--soft);
+    font-size: 12.5px;
   }
-  .hidden {
-    display: none;
-  }
-  @media (max-width: 760px) {
-    main {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: 48vh minmax(0, 1fr);
-    }
+  .zoom {
+    font-variant-numeric: tabular-nums;
   }
 </style>
