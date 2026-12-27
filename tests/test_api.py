@@ -1,0 +1,303 @@
+"""The local service. Synthetic files only."""
+
+import hashlib
+import io
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from cxr.api import app as service
+from cxr.contracts import build_detector_output
+from test_dicom import make
+
+TOKEN = "t" * 32
+BASE = "http://127.0.0.1:8000"
+
+
+def client(tmp_path, **kwargs):
+    asgi = service.create_app(TOKEN, tmp_path / "reviews", **kwargs)
+    headers = {"X-CXR-Token": TOKEN}
+    return TestClient(asgi, base_url=BASE, headers=headers, raise_server_exceptions=False)
+
+
+def dicom(photometric="MONOCHROME2", **tags):
+    ds = make(np.tile(np.linspace(0, 4095, 300, dtype=np.uint16), (200, 1)), photometric)
+    ds.PatientName, ds.PatientSex, ds.PatientAge = "Uji^Pasien", "F", "045Y"
+    ds.StudyDate, ds.ViewPosition, ds.Modality = "20261227", "PA", "DX"
+    for key, value in tags.items():
+        setattr(ds, key, value)
+    out = io.BytesIO()
+    ds.save_as(out, enforce_file_format=True)
+    return out.getvalue()
+
+
+def picture(kind="PNG", mode="L", exif=None):
+    values = np.tile(np.linspace(0, 255, 300).astype(np.uint8), (200, 1))
+    out = io.BytesIO()
+    Image.fromarray(values).convert(mode).save(out, kind, **({"exif": exif} if exif else {}))
+    return out.getvalue()
+
+
+def post(c, path, data, **form):
+    return c.post(path, files={"image": ("image", data)}, data=form)
+
+
+def test_dicom_details(tmp_path):
+    data = dicom()
+    got = post(client(tmp_path), "/study", data).json()
+    assert got["study_id"] == hashlib.sha256(data).hexdigest()
+    assert (got["kind"], got["width"], got["height"]) == ("dicom", 300, 200)
+    assert 0 < got["midline_px"] < 300 and got["warnings"] == [] and got["review"] is None
+    tags = {t["name"]: t["value"] for g in got["tag_groups"] for t in g["tags"]}
+    assert tags["Nama"] == "Uji Pasien" and tags["Usia"] == "45 tahun"
+    assert tags["Jenis kelamin"] == "Perempuan" and tags["Tanggal"] == "27-12-2026"
+    assert "Nomor pasien" not in tags  # empty tags are left out
+    assert "(7FE0,0010)" not in {t["tag"] for t in got["all_tags"]}
+
+
+@pytest.mark.parametrize(
+    ("tags", "word"),
+    [
+        ({"ViewPosition": "LL"}, "tampak depan"),
+        ({"BodyPartExamined": "KNEE"}, "foto dada"),
+        ({"Modality": "CT"}, "rontgen"),
+        ({"PatientOrientation": ["R", "F"]}, "tercermin"),
+    ],
+)
+def test_warnings(tmp_path, tags, word):
+    (warning,) = post(client(tmp_path), "/study", dicom(**tags)).json()["warnings"]
+    assert word in warning
+    normal = dicom(PatientOrientation=["L", "F"], BodyPartExamined="CHEST")
+    assert post(client(tmp_path), "/study", normal).json()["warnings"] == []
+
+
+def test_render_keeps_size_and_polarity(tmp_path):
+    c = client(tmp_path)
+    for data, bright_right in [
+        (dicom(), True), (dicom("MONOCHROME1"), False), (picture(), True), (picture("JPEG"), True),
+        (picture(mode="RGB"), True),
+    ]:  # fmt: skip
+        r = post(c, "/render", data)
+        assert r.headers["content-type"] == "image/png"
+        image = Image.open(io.BytesIO(r.content))
+        assert image.size == (300, 200) and image.mode == "L"
+        assert (image.getpixel((290, 100)) > image.getpixel((10, 100))) == bright_right
+
+
+def test_16_bit_png_is_not_clipped(tmp_path):
+    out = io.BytesIO()
+    Image.fromarray(np.tile(np.linspace(0, 40000, 300).astype(np.uint16), (200, 1))).save(
+        out, "PNG"
+    )
+    image = Image.open(io.BytesIO(post(client(tmp_path), "/render", out.getvalue()).content))
+    assert 120 < image.getpixel((150, 100)) < 135
+
+
+def test_exif_rotation_is_applied(tmp_path):
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    got = post(client(tmp_path), "/study", picture("JPEG", exif=exif)).json()
+    assert (got["kind"], got["width"], got["height"]) == ("jpeg", 200, 300)
+
+
+def test_bad_files(tmp_path):
+    c = client(tmp_path)
+    for data in (b"", b"hello", picture()[:200], dicom()[:140], b"GIF89a" + b"\0" * 200):
+        r = post(c, "/study", data)
+        assert (r.status_code, r.json()["code"]) in {
+            (415, "not_an_image"),
+            (422, "unsupported_image"),
+        }
+    colour = dicom("RGB")
+    assert post(c, "/study", colour).json()["code"] == "unsupported_image"
+    assert c.post("/study").json()["code"] == "invalid"
+
+
+def test_only_the_app_gets_in(tmp_path):
+    c = client(tmp_path)
+    assert c.get("/health").json() == {"status": "ok", "models": {"detector": None, "vlm": None}}
+    assert c.get("/health", headers={"X-CXR-Token": "wrong"}).status_code == 401
+    for headers in (
+        {"Origin": "https://example.com"},
+        {"Origin": "null"},
+        {"Host": "evil.example:8000"},
+        {"Host": "127.0.0.1:9999"},
+    ):
+        r = c.get("/health", headers=headers)
+        assert (r.status_code, r.json()["code"]) == (403, "forbidden")
+    origin = {"Origin": "http://tauri.localhost"}
+    refused = c.get("/health", headers={**origin, "X-CXR-Token": "wrong"})
+    assert refused.headers["access-control-allow-origin"] == origin["Origin"]
+    ask = {"Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "x-cxr-token"}
+    assert c.options("/health", headers={**origin, **ask}).status_code == 200
+    assert c.options("/health", headers={**ask, "Origin": "https://example.com"}).status_code == 400
+    for path in ("/docs", "/nothing"):
+        assert c.get(path).status_code == 404
+    with pytest.raises(ValueError):
+        service.create_app("short", tmp_path)
+
+
+def test_size_limit_with_and_without_declared_length(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "MAX_BYTES", 1000)
+    c = client(tmp_path)
+    assert post(c, "/study", b"x" * 200_000).json()["code"] == "too_large"
+
+    def stream():
+        yield b'--b\r\nContent-Disposition: form-data; name="image"; filename="image"\r\n\r\n'
+        for _ in range(50):
+            yield b"x" * 10_000
+
+    r = c.post(
+        "/study", content=stream(), headers={"Content-Type": "multipart/form-data; boundary=b"}
+    )
+    assert (r.status_code, r.json()["code"]) == (413, "too_large")
+
+
+def fake_detector(fail=False):
+    def detect(study):
+        if fail:
+            raise RuntimeError("Uji Pasien")
+        found = [("Pleural effusion", 0.9, (20, 150, 90, 190))]
+        return build_detector_output(
+            study.study_id, study.width, study.height, found, study.midline_px
+        )
+
+    return service.Detector("uji", detect)
+
+
+def test_models(tmp_path):
+    c = client(tmp_path)
+    for path, form in (("/detect", {}), ("/analyze", {"question": "Apakah ada efusi pleura?"})):
+        r = post(c, path, picture(), **form)
+        assert (r.status_code, r.json()["code"]) == (503, "no_model")
+
+    good = {"status": "ada", "jawaban": "Ya.", "alasan": "", "temuan_id": ["F1"]}
+    answers = {0: "rusak", 1: json.dumps(good)}
+    answerer = service.Answerer("uji", lambda _s, _d, _q, n: answers[n])
+    c = client(tmp_path, detector=fake_detector(), answerer=answerer)
+    assert c.get("/health").json()["models"] == {"detector": "uji", "vlm": "uji"}
+    assert post(c, "/detect", picture()).json()["findings"][0]["side"] == "kanan"
+    r = post(c, "/analyze", picture(), question="Apakah ada efusi pleura?").json()
+    assert r["vlm"] == good and r["checked"]["state"] == "ok" and r["checked"]["flag"] is None
+    for question in ("", "   ", "x" * 501):
+        assert post(c, "/analyze", picture(), question=question).status_code == 422
+    answers[1] = "rusak"
+    r = post(c, "/analyze", picture(), question="Apa?").json()
+    assert r["vlm"] is None and r["checked"]["state"] == "error"
+
+
+def test_errors_are_not_logged_in_full(tmp_path, capfd):
+    r = post(client(tmp_path, detector=fake_detector(fail=True)), "/detect", picture())
+    assert (r.status_code, r.json()["code"]) == (500, "error")
+    out = "".join(capfd.readouterr())
+    assert "RuntimeError at test_api.py" in out and "Pasien" not in out
+
+
+BOX = {"box_xyxy_px": [20.5, 150, 90, 190], "side": "kanan", "zone": "bawah"}
+
+
+def review(**changes):
+    detector = build_detector_output(
+        "a", 300, 200, [("Pleural effusion", 0.9, (20, 150, 90, 190))], 150
+    )
+    return {
+        "base_revision": 0, "width": 300, "height": 200, "midline_px": 150.0, "status": "draft",
+        "reviewer": "", "note": "catatan é",
+        "findings": [{"id": "D1", "label": "Pleural effusion", **BOX, "note": "", "ai_id": "F1"}],
+        "ai": detector.model_dump(mode="json"), **changes,
+    }  # fmt: skip
+
+
+def test_review_is_saved_and_never_overwritten(tmp_path):
+    c, data = client(tmp_path), dicom()
+    url = f"/reviews/{hashlib.sha256(data).hexdigest()}"
+    assert c.get(url).status_code == 404
+    first = c.put(url, json=review()).json()
+    assert first["revision"] == 1 and first["findings"][0]["box_xyxy_px"][0] == 20.5
+    assert first["ai"]["findings"][0]["box_xyxy_px"][0] == 20  # the AI's version is untouched
+    normal = review(base_revision=1, status="final", reviewer="dr. A", findings=[])
+    second = c.put(url, json=normal).json()
+    assert second["revision"] == 2 and second["findings"] == []
+    assert c.get(url).json() == second == post(c, "/study", data).json()["review"]
+
+    r = c.put(url, json=review(base_revision=1))
+    assert (r.status_code, r.json()["code"], r.json()["current"]) == (409, "conflict", second)
+    files = sorted(p.name for p in (tmp_path / "reviews").rglob("*") if p.is_file())
+    assert files == ["000001.json", "000002.json"]
+    assert client(tmp_path).get(url).json() == second  # after a restart
+    assert "Uji" not in "".join(
+        p.read_text(encoding="utf-8") for p in (tmp_path / "reviews").rglob("*.json")
+    )
+
+
+def test_two_saves_at_once_cannot_both_win(tmp_path):
+    c = client(tmp_path)
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(
+            pool.map(lambda _: c.put(f"/reviews/{'a' * 64}", json=review()).status_code, range(8))
+        )
+    assert sorted(codes) == [200] + [409] * 7
+
+
+def finding(**changes):
+    return review(findings=[{**review()["findings"][0], **changes}])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        finding(side="kiri"),
+        finding(zone="atas"),
+        finding(box_xyxy_px=[20, 150, 900, 190]),
+        finding(box_xyxy_px=[90, 150, 20, 190]),
+        finding(label="Flu"),
+        finding(ai_id="F7"),
+        finding(id="F1"),
+        review(ai=None),
+        review(status="final", reviewer=" "),
+        review(findings=review()["findings"] * 2),
+        review(width=301),
+        review(extra=1),
+        {},
+    ],
+)
+def test_bad_reviews_are_refused(tmp_path, bad):
+    r = client(tmp_path).put(f"/reviews/{'a' * 64}", json=bad)
+    assert (r.status_code, r.json()["code"]) == (422, "invalid")
+    assert not (tmp_path / "reviews").exists()
+
+
+def test_review_address_must_be_a_hash(tmp_path):
+    for key in ("..", "a" * 63, "A" * 64, "..%2F..%2Fx"):
+        assert client(tmp_path).get(f"/reviews/{key}").status_code in (404, 422)
+
+
+def test_real_process_starts_and_stops_with_the_app(tmp_path):
+    env = {**os.environ, "CXR_TOKEN": TOKEN}
+    command = [sys.executable, "-m", "cxr.api", "--reviews", str(tmp_path)]
+    process = subprocess.Popen(
+        command, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    try:
+        port = json.loads(process.stdout.readline())["port"]
+        ask = urllib.request.Request(
+            f"http://127.0.0.1:{port}/health", headers={"X-CXR-Token": TOKEN}
+        )
+        with urllib.request.urlopen(ask, timeout=5) as r:
+            assert json.load(r)["status"] == "ok"
+        process.stdin.close()
+        assert process.wait(10) == 0
+        assert process.stdout.read() == b"" and process.stderr.read() == b""
+    finally:
+        process.kill()
+    del env["CXR_TOKEN"]
+    refused = subprocess.run(command, env=env, capture_output=True, stdin=subprocess.DEVNULL)
+    assert refused.returncode != 0
