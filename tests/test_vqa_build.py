@@ -57,8 +57,13 @@ def test_bad_annotation_files_are_rejected():
 def test_box_match_rate():
     raw = frame(EFFUSION)
     good = {"a": ("Pleural effusion", (50, 700, 300, 901))}
-    assert box_match_rate(good, raw)["rate"] == 1
-    assert box_match_rate({"a": ("ILD", RIGHT_LOW)}, raw)["rate"] == 0
+    got = box_match_rate(good, raw)
+    assert got["rate"] == got["rate_same_finding"] == 1
+    assert got["images_with_one_finding"] == got["images_with_one_finding_matched_same"] == 1
+    # A real box filed under the wrong finding: coordinates fine, pairing wrong.
+    wrong = box_match_rate({"a": ("ILD", (50, 700, 300, 901))}, raw)
+    assert wrong["rate"] == 1 and wrong["rate_same_finding"] == 0
+    assert box_match_rate({"a": ("Pleural effusion", (5, 5, 9, 9))}, raw)["rate"] == 0
 
 
 def test_citation_rules():

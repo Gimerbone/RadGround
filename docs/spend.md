@@ -1,6 +1,6 @@
 # RunPod spend
 
-Read-only check on 27 December 2026: balance **USD 6.59**. No pods, no network volumes and no secrets in the account. Nothing was created.
+Read-only check on 27 December 2026: balance **USD 6.59**. No pods and no network volumes in the account. Nothing was created. The owner has since added the `hf_token` secret; a second check at 07:38 showed the same balance, still nothing running, and the A5000 out of stock.
 
 | Pod | Start | Stop | Cost | Balance after |
 |---|---|---|---|---|

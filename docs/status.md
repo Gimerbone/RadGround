@@ -1,32 +1,55 @@
 # Status: 27 December 2026
 
-**Phase 0 is done except for the DICOM inventory and the owner's answers. Phase 1 code is ready but has not run on real data.**
+**Phase 1 has run on the real data. Two of its three gate conditions pass. The third needs the owner's eyes: the 20 overlays.**
 
-## The owner needs to answer
+## Phase 1 gate
 
-1. **Is the PhysioNet DUA for VinDr-CXR signed and access approved?** If yes, set `dua_signed: true` in `configs/gates.yaml`. Phase 1 can then run.
-2. **Has the supervisor or PhysioNet confirmed that rented cloud GPUs are acceptable?** If yes, set `cloud_processing_ok: true`. This is only needed for Phase 2.
-
-Before Phase 2, the owner also creates the RunPod secret `hf_token` (it does not exist yet) and accepts the MedGemma terms on Hugging Face.
-
-## What was found on this computer
-
-| Item | State |
+| Condition | Result |
 |---|---|
-| DICOM folder | 6,394 files (4,394 + 2,000), 72.8 GB. Not opened |
-| `annotations_train.csv` | Found in the translation project. Not opened |
-| `image_labels_train.csv` | Not found. Not needed for boxes |
-| Official test set | Not found. The most useful extra download: `vqa_test` has fewer than 30 images, by its one published label, for 8 of 14 findings |
+| Box match at least 99% | **Pass for coordinates:** 4,111 of 4,115 (99.9%). Only 40% also carry the right finding name. That fault is in the published data (`data_audit.md`, item 9), and this project does not use those columns |
+| No image in two splits | **Pass.** No near-duplicates among 6,394 images either. VinDr-CXR gives no patient IDs, so two different X-rays of one person cannot be ruled out |
+| Owner confirms overlays and left/right | **Open.** `reports/private/overlays`, 20 pictures from training images. Claude has not looked at them and must not |
 
-## Next, once the DUA is confirmed
+## Phase 1 results
 
-```
-uv run python -m cxr.data.phase1 inventory
-uv run python -m cxr.data.phase1 labels
-uv run python -m cxr.data.phase1 convert
-uv run python -m cxr.data.phase1 duplicates
-uv run python -m cxr.data.phase1 overlays
-```
+| Step | Result |
+|---|---|
+| Inventory | 6,394 DICOMs, all readable. All 6,115 VQA images are there, plus 279 extra abnormal ones |
+| Conversion | 6,394 PNGs, 0 failures, 2.6 GB, longest side 1,024. Originals untouched. In a sample of 3,000, over 99.7% show a bright centre and dark lungs, for normal and inverted DICOMs alike |
+| Readers | 3 per image. 2,000 images are normal for all three |
+| Left/right rule | Heart and aorta boxes lie on the patient's left in 96% of images, as they should |
+| Question leak test | On the rebuilt training questions the answer can no longer be guessed: balanced accuracy 0.48 to 0.50 in both languages (0.88 before) |
+
+Images where at least 2 of 3 radiologists marked the finding:
+
+| Finding | vqa_train | vqa_val | vqa_test | extra, detector only |
+|---|---|---|---|---|
+| **All images** | 4,895 | 609 | 611 | 279 |
+| Normal | 1,598 | 201 | 201 | 0 |
+| Aortic enlargement | 1,745 | 218 | 229 | 154 |
+| Atelectasis | 46 | 6 | 5 | 5 |
+| Calcification | 119 | 15 | 21 | 22 |
+| Cardiomegaly | 1,370 | 171 | 170 | 106 |
+| Consolidation | 93 | 12 | 7 | 9 |
+| ILD | 113 | 14 | 15 | 10 |
+| Infiltration | 187 | 23 | 19 | 16 |
+| Lung Opacity | 396 | 49 | 49 | 53 |
+| Nodule/Mass | 294 | 37 | 40 | 34 |
+| Other lesion | 278 | 35 | 28 | 21 |
+| Pleural effusion | 453 | 57 | 63 | 61 |
+| Pleural thickening | 637 | 79 | 85 | 81 |
+| Pneumothorax | 42 | 5 | 6 | 5 |
+| Pulmonary fibrosis | 745 | 93 | 98 | 81 |
+
+**Weak spot:** 7 of 14 findings have fewer than 30 test images. For Atelectasis (5), Pneumothorax (6) and Consolidation (7), no per-class score will mean much. The official VinDr-CXR test set is still the most useful extra download.
+
+## Next: Phase 2
+
+1. The owner looks at the overlays.
+2. Free: time the detector on the owner's RTX 3050 (6 GB). If it is fast enough, the credit can go to MedGemma.
+3. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
+
+The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma terms on Hugging Face if that has not been done.
 
 ## Not started
 

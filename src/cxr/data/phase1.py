@@ -4,6 +4,8 @@
     uv run python -m cxr.data.phase1 labels       # fuse boxes, check VQA coordinates
     uv run python -m cxr.data.phase1 convert      # DICOM -> PNG, resumable
     uv run python -m cxr.data.phase1 duplicates   # near-duplicates across splits
+    uv run python -m cxr.data.phase1 splits       # final splits and detector folds
+    uv run python -m cxr.data.phase1 questions    # leak test on the rebuilt questions
     uv run python -m cxr.data.phase1 overlays     # 20 pictures for the OWNER to look at
 
 Only aggregates are printed. Image IDs and pictures stay under ``data/`` and
@@ -24,12 +26,25 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image, ImageDraw
+import yaml
+from PIL import Image, ImageDraw, ImageFont
 
-from cxr.data.annotations import box_match_rate, build_truth, summarise
+from cxr.data.annotations import (
+    ImageTruth,
+    box_match_rate,
+    build_truth,
+    summarise,
+    truth_from_json,
+)
+from cxr.data.audit import leak_score, mask_finding
 from cxr.data.dicom import convert_file, header_problem
+from cxr.data.make_splits import SEED, finalise
+from cxr.data.splits import split_hash
+from cxr.data.vqa_build import ImageCase, build_rows
+from cxr.data.vqa_build import summarise as summarise_rows
 from cxr.gates import ROOT, load_paths, require
 from cxr.geometry import patient_side
+from cxr.labels import FINDINGS
 
 WORKERS = max(1, (os.cpu_count() or 2) // 2)
 HASH_SIDE = 16  # 256-bit difference hash
@@ -135,19 +150,25 @@ def duplicate_groups(hashes: Mapping[str, np.ndarray], max_distance: int = 8) ->
 
 
 def draw_overlay(
-    png: Path, size: tuple[int, int], boxes: Iterable[tuple[str, tuple]], target: Path
+    png: Path, size: tuple[int, int], boxes: Iterable[tuple[str, tuple, int]], target: Path
 ) -> None:
-    """Boxes plus the side the code assigns, so the owner can check left and right by eye."""
+    """Boxes plus the side the code assigns, so the owner can check left and right by eye.
+
+    Yellow: at least 2 radiologists. Thin orange: only 1.
+    """
     with Image.open(png) as image:
         canvas = image.convert("RGB")
     scale = canvas.width / size[0]
     draw = ImageDraw.Draw(canvas)
-    draw.text((8, 8), "KANAN PASIEN", fill="cyan")
-    draw.text((canvas.width - 90, 8), "KIRI PASIEN", fill="cyan")
-    for label, box in boxes:
-        draw.rectangle([v * scale for v in box], outline="yellow", width=3)
-        side = patient_side(box, size[0])
-        draw.text((box[0] * scale + 4, box[1] * scale + 4), f"{label} | {side}", fill="yellow")
+    font = ImageFont.load_default(size=20)
+    draw.text((8, 8), "KANAN PASIEN", fill="cyan", font=font)
+    draw.text((canvas.width - 8, 8), "KIRI PASIEN", fill="cyan", font=font, anchor="ra")
+    for label, box, readers in sorted(boxes, key=lambda b: b[2]):
+        colour, width = ("yellow", 3) if readers >= 2 else ("orange", 1)
+        draw.rectangle([v * scale for v in box], outline=colour, width=width)
+        text = f"{label} {readers}/3 | {patient_side(box, size[0])}"
+        at = (box[0] * scale + 5, box[1] * scale + 3)
+        draw.text(at, text, fill=colour, font=font, stroke_width=2, stroke_fill="black")
     target.parent.mkdir(parents=True, exist_ok=True)
     canvas.save(target)
 
@@ -159,10 +180,80 @@ def vqa_boxes(rows: pd.DataFrame) -> dict[str, tuple[str, tuple]]:
     return dict(zip(rows.image_id, zip(rows.gt_finding, values, strict=True), strict=True))
 
 
+def write_splits(
+    truth: Mapping[str, ImageTruth],
+    old: Mapping[str, list[str]],
+    groups: list[list[str]],
+    folder: Path,
+    lock: Path,
+) -> dict:
+    """Final splits. Refuses if the test images are not the ones locked in Phase 0."""
+    locked = yaml.safe_load(lock.read_text(encoding="utf-8"))["splits"]["vqa_test"]["sha256"]
+    if split_hash(old["vqa_test"]) != locked:
+        raise ValueError("vqa_test differs from configs/splits.lock.yaml")
+    labels = {i: t.present() for i, t in truth.items()}
+    vqa = {i for name in ("vqa_train", "vqa_val", "vqa_test") for i in old[name]}
+    splits, folds, left_out = finalise(labels, old["vqa_test"], vqa, groups)
+
+    summary: dict = {"seed": SEED, "left_out_as_duplicates": left_out, "splits": {}}
+    for name, images in {**splits, **folds}.items():
+        (folder / f"{name}.json").write_text(json.dumps(images), encoding="utf-8")
+        summary["splits"][name] = {
+            "images": len(images),
+            "sha256": split_hash(images),
+            "normal": sum(truth[i].is_normal for i in images),
+            "images_present": {f: sum(f in labels[i] for i in images) for f in FINDINGS},
+        }
+    lock.write_text(
+        "# Written by cxr.data.phase1 splits. vqa_test must never change.\n"
+        "# images_present: at least 2 of 3 radiologists marked the finding.\n"
+        + yaml.safe_dump(summary, sort_keys=False),
+        encoding="utf-8",
+    )
+    return summary
+
+
+def question_report(cases: Mapping[str, ImageCase]) -> dict:
+    """Can the answer still be guessed from the question alone? 0.5 means it cannot."""
+    rows = build_rows(cases)
+    out: dict = {"images": len(cases), **summarise_rows(rows)}
+    # Boxes from the detector do not exist yet, so nothing can be cited.
+    del out["ada_rows_without_citation"]
+    out["leak"] = {}
+    for lang in ("id", "en"):
+        for name, kinds in (("Is_there + Yes_No", ("Is_there", "Yes_No")), ("Where", ("Where",))):
+            part = pd.DataFrame(
+                [
+                    (r.image_id, r.question, r.asked, r.target.status == "ada")
+                    for r in rows
+                    if r.lang == lang and r.type in kinds
+                ],
+                columns=["image", "question", "asked", "yes"],
+            )
+            views = {
+                "question": part.question,
+                "wording only": part.question.map(mask_finding),
+                "finding only": part.asked,
+            }
+            out["leak"][f"{lang} {name}"] = {
+                k: leak_score(v, part.yes.to_numpy(), part.image) for k, v in views.items()
+            }
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "step", choices=["inventory", "labels", "convert", "duplicates", "overlays"]
+        "step",
+        choices=[
+            "inventory",
+            "labels",
+            "convert",
+            "duplicates",
+            "splits",
+            "questions",
+            "overlays",
+        ],
     )
     step = parser.parse_args().step
     require("dua_signed")
@@ -194,7 +285,23 @@ def main() -> None:
         where = {i: name for name, images in splits.items() for i in images}
         crossing = [g for g in groups if len({where.get(i, "extra") for i in g}) > 1]
         (data / "duplicate_groups.json").write_text(json.dumps([sorted(g) for g in groups]))
-        result = {"images": len(pngs), "groups": len(groups), "groups_across_splits": len(crossing)}
+        result = {
+            "images": len(pngs),
+            "groups": len(groups),
+            "group_sizes": dict(Counter(map(len, groups))),
+            "groups_across_splits": len(crossing),
+        }
+    elif step == "splits":
+        truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+        groups = json.loads((data / "duplicate_groups.json").read_text())
+        lock = ROOT / "configs/splits.lock.yaml"
+        result = write_splits(truth, splits, groups, data / "splits", lock)
+    elif step == "questions":
+        # Validation questions stay out as well: this only checks the recipe.
+        truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+        sizes = json.loads((data / "sizes.json").read_text())
+        images = [i for i in splits["vqa_train"] if i in sizes]
+        result = question_report({i: ImageCase(truth[i], *sizes[i], None) for i in images})
     else:
         truth = json.loads((data / "truth.json").read_text())
         sizes = json.loads((data / "sizes.json").read_text())
@@ -203,7 +310,7 @@ def main() -> None:
         folder = ROOT / "reports/private/overlays"
         chosen = random.Random(2026).sample(usable, 20)
         for n, i in enumerate(chosen, 1):
-            boxes = [(b["label"], tuple(b["box"])) for b in truth[i]["boxes"]]
+            boxes = [(b["label"], tuple(b["box"]), b["n_readers"]) for b in truth[i]["boxes"]]
             draw_overlay(data / "png" / f"{i}.png", tuple(sizes[i]), boxes, folder / f"{n:02d}.png")
         result = {"overlays_for_the_owner": len(chosen), "folder": str(folder)}
 

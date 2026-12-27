@@ -1,0 +1,15 @@
+{
+ "dicom_files": 6394,
+ "vqa_images": 6115,
+ "vqa_images_with_a_good_dicom": 6115,
+ "missing_by_split": {
+  "vqa_test": 0,
+  "vqa_train": 0,
+  "vqa_val": 0
+ },
+ "extra_images": 279,
+ "problems": {},
+ "annotations_train_csv": true,
+ "image_labels_train_csv": false,
+ "official_test_set": false
+}

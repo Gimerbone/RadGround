@@ -1,6 +1,7 @@
-"""Lock the VQA test images and split the rest. Uses only the text dataset.
+"""Lock the VQA test images and split the rest.
 
-    uv run python -m cxr.data.make_splits
+    uv run python -m cxr.data.make_splits       # first version, text dataset only
+    uv run python -m cxr.data.phase1 splits     # final version, real labels and duplicates
 
 ``vqa_test`` is the 611-image test split of the earlier Qwen project (seed 42), so the two
 systems can be compared on images neither trained on. ``vqa_val`` is stratified afresh.
@@ -10,12 +11,18 @@ Image IDs go to ``data/splits`` (ignored by Git); only hashes and counts are com
 from __future__ import annotations
 
 import json
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 
 import pandas as pd
 import yaml
 
-from cxr.data.splits import assert_disjoint, split_hash, stratified_split
+from cxr.data.splits import (
+    assert_disjoint,
+    move_duplicate_groups,
+    split_hash,
+    stratified_split,
+)
 from cxr.gates import ROOT, load_paths
 
 SEED = 2026
@@ -31,6 +38,53 @@ def build(finding_by_image: dict[str, str], test_images: set[str], seed: int = S
     splits = {**parts, "vqa_test": sorted(test_images)}
     assert_disjoint(splits)
     return splits
+
+
+def finalise(
+    labels: Mapping[str, Collection[str]],
+    test_images: Collection[str],
+    vqa_images: Collection[str],
+    groups: Iterable[Collection[str]],
+    n_folds: int = 2,
+    seed: int = SEED,
+) -> tuple[dict[str, list[str]], dict[str, list[str]], int]:
+    """Splits, detector folds and the number of images left out as duplicates.
+
+    The test set never changes. An image that duplicates a test image is left out instead.
+    Images outside the VQA set can only train the detector, and only when they duplicate
+    neither a test nor a validation image. ``labels`` holds every image on disk.
+    """
+    test, vqa, groups = set(test_images), set(vqa_images), [set(g) for g in groups]
+    if not test <= vqa <= set(labels):
+        raise ValueError("every test image must be a VQA image and have labels")
+    # Images without a finding are a group to balance too.
+    tagged = {i: set(found) or {"_none"} for i, found in labels.items()}
+
+    near_test = {i for g in groups if g & test for i in g} - test
+    rest = {i: tagged[i] for i in vqa - test - near_test}
+    n_val = len(test) / len(rest)
+    parts = stratified_split(rest, {"vqa_train": 1 - n_val, "vqa_val": n_val}, seed)
+    parts = move_duplicate_groups(parts, groups, ["vqa_val", "vqa_train"])
+
+    val = set(parts["vqa_val"])
+    near_val = {i for g in groups if g & val for i in g} - val
+    extra = set(labels) - vqa - near_test - near_val
+    det_train = sorted(set(parts["vqa_train"]) | extra)
+    splits = {
+        "vqa_train": parts["vqa_train"],
+        "vqa_val": parts["vqa_val"],
+        "vqa_test": sorted(test),
+        "det_extra": sorted(extra),
+    }
+    assert_disjoint(splits)
+
+    names = [f"det_fold_{k}" for k in range(n_folds)]
+    folds = stratified_split(
+        {i: tagged[i] for i in det_train}, dict.fromkeys(names, 1 / n_folds), seed
+    )
+    folds = move_duplicate_groups(folds, groups, names)
+    assert_disjoint(folds)
+    return splits, folds, len(labels) - sum(map(len, splits.values()))
 
 
 def main() -> None:

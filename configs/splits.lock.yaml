@@ -1,59 +1,119 @@
-# Written by cxr.data.make_splits. vqa_test must never change.
+# Written by cxr.data.phase1 splits. vqa_test must never change.
+# images_present: at least 2 of 3 radiologists marked the finding.
 seed: 2026
+left_out_as_duplicates: 0
 splits:
   vqa_train:
-    images: 4893
-    sha256: 4604aec38a3f73d194623b914a150c81cac4aeea40dc0e4a272d908b54fb03f3
-    images_per_label:
-      Aortic enlargement: 340
-      Atelectasis: 5
-      Calcification: 260
-      Cardiomegaly: 941
-      Consolidation: 10
-      ILD: 39
-      Infiltration: 67
-      Lung Opacity: 438
-      No finding: 1599
-      Nodule/Mass: 44
-      Other lesion: 116
-      Pleural effusion: 434
-      Pleural thickening: 96
-      Pneumothorax: 53
-      Pulmonary fibrosis: 451
+    images: 4895
+    sha256: 7f53110190d3c6b5ce0788b583373f90488db147a305525dae336cc735531732
+    normal: 1598
+    images_present:
+      Aortic enlargement: 1745
+      Atelectasis: 46
+      Calcification: 119
+      Cardiomegaly: 1370
+      Consolidation: 93
+      ILD: 113
+      Infiltration: 187
+      Lung Opacity: 396
+      Nodule/Mass: 294
+      Other lesion: 278
+      Pleural effusion: 453
+      Pleural thickening: 637
+      Pneumothorax: 42
+      Pulmonary fibrosis: 745
   vqa_val:
-    images: 611
-    sha256: 281a2b5007540cadec7fe490825bfd58c41910b69bd00e2fcab5a19bb95dfe50
-    images_per_label:
-      Aortic enlargement: 43
-      Atelectasis: 1
-      Calcification: 33
-      Cardiomegaly: 117
-      Consolidation: 1
-      ILD: 5
-      Infiltration: 8
-      Lung Opacity: 55
-      No finding: 200
-      Nodule/Mass: 5
-      Other lesion: 14
-      Pleural effusion: 54
-      Pleural thickening: 12
-      Pneumothorax: 7
-      Pulmonary fibrosis: 56
+    images: 609
+    sha256: b255c69abf6ed8484145e1e47871a73dad5a12eeb46204be9048f05046b68ab7
+    normal: 201
+    images_present:
+      Aortic enlargement: 218
+      Atelectasis: 6
+      Calcification: 15
+      Cardiomegaly: 171
+      Consolidation: 12
+      ILD: 14
+      Infiltration: 23
+      Lung Opacity: 49
+      Nodule/Mass: 37
+      Other lesion: 35
+      Pleural effusion: 57
+      Pleural thickening: 79
+      Pneumothorax: 5
+      Pulmonary fibrosis: 93
   vqa_test:
     images: 611
     sha256: d9af89f3555a6266360a26c52178f78ce47a7e54c0eefba355eb7f63d63a45a1
-    images_per_label:
-      Aortic enlargement: 45
-      Calcification: 35
-      Cardiomegaly: 107
-      Consolidation: 1
-      ILD: 3
-      Infiltration: 5
-      Lung Opacity: 54
-      No finding: 201
-      Nodule/Mass: 5
-      Other lesion: 18
-      Pleural effusion: 45
-      Pleural thickening: 12
-      Pneumothorax: 9
-      Pulmonary fibrosis: 71
+    normal: 201
+    images_present:
+      Aortic enlargement: 229
+      Atelectasis: 5
+      Calcification: 21
+      Cardiomegaly: 170
+      Consolidation: 7
+      ILD: 15
+      Infiltration: 19
+      Lung Opacity: 49
+      Nodule/Mass: 40
+      Other lesion: 28
+      Pleural effusion: 63
+      Pleural thickening: 85
+      Pneumothorax: 6
+      Pulmonary fibrosis: 98
+  det_extra:
+    images: 279
+    sha256: 5e15623b8b3a5a7caacdc17eb814a16fc292dbeacf70fed6c2658f6217ca41c1
+    normal: 0
+    images_present:
+      Aortic enlargement: 154
+      Atelectasis: 5
+      Calcification: 22
+      Cardiomegaly: 106
+      Consolidation: 9
+      ILD: 10
+      Infiltration: 16
+      Lung Opacity: 53
+      Nodule/Mass: 34
+      Other lesion: 21
+      Pleural effusion: 61
+      Pleural thickening: 81
+      Pneumothorax: 5
+      Pulmonary fibrosis: 81
+  det_fold_0:
+    images: 2541
+    sha256: 77e87501333020793c85af64c1cdf53dd34834b5f82907634fa7fec222139f29
+    normal: 800
+    images_present:
+      Aortic enlargement: 950
+      Atelectasis: 25
+      Calcification: 70
+      Cardiomegaly: 738
+      Consolidation: 51
+      ILD: 61
+      Infiltration: 101
+      Lung Opacity: 225
+      Nodule/Mass: 164
+      Other lesion: 149
+      Pleural effusion: 257
+      Pleural thickening: 359
+      Pneumothorax: 24
+      Pulmonary fibrosis: 413
+  det_fold_1:
+    images: 2633
+    sha256: 20741cd414a755401831b6e4dc7274bd44c28613220e1469b14c08e3554f0b94
+    normal: 798
+    images_present:
+      Aortic enlargement: 949
+      Atelectasis: 26
+      Calcification: 71
+      Cardiomegaly: 738
+      Consolidation: 51
+      ILD: 62
+      Infiltration: 102
+      Lung Opacity: 224
+      Nodule/Mass: 164
+      Other lesion: 150
+      Pleural effusion: 257
+      Pleural thickening: 359
+      Pneumothorax: 23
+      Pulmonary fibrosis: 413

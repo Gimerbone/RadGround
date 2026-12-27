@@ -4,7 +4,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 
 | # | Decision | Reason |
 |---|---|---|
-| 1 | Nothing that opens DICOMs or `annotations_train.csv` was run, including the inventory | The DUA row is blank. `configs/gates.yaml` enforces this in code, and only the owner may edit it |
+| 1 | In Phase 0, nothing that opens DICOMs or `annotations_train.csv` was run | The DUA row was blank then. See the owner's answers below |
 | 2 | `vqa_test` is the 611-image test split of the earlier Qwen project | Its class balance is close to an ideal 10%, and it allows a comparison with that model on images neither has trained on. Aggregate Qwen scores on it have been seen before; no choice in this project used them |
 | 3 | `vqa_val` was stratified afresh | The earlier validation split had 1 Pneumothorax image |
 | 4 | Side and zone words always come from boxes | The published text contradicts itself (audit, item 8) |
@@ -16,8 +16,19 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 10 | Checker: a side named in the answer that no cited box supports is flagged "perlu ditinjau" | The plan asks for a flag whenever text and detector disagree, and side errors are the known weakness |
 | 11 | Local files are used, not the published dataset | They hold corrections that were never published |
 
+| 12 | `gt_finding` and `gt_location` are not used for anything | They describe the same lesion in only 40% of abnormal images (audit, item 9) |
+| 13 | The 99% box gate is read as a test of coordinates (99.9%, pass). The finding match (40%) is reported next to it, not hidden | The gate exists to prove the coordinate system. The mismatch is in the published data and cannot be fixed here |
+| 14 | `vqa_train` and `vqa_val` are split again on the findings that at least 2 radiologists marked. `vqa_test` stays exactly as locked | The first split only knew one published label per image. Nothing had been trained or scored yet |
+| 15 | An image that is a near-duplicate of a test image would be left out of training, not moved | Keeps the test set fixed for the comparison with the Qwen project |
+| 16 | The abnormal images on disk that are outside the VQA set also train the detector | More examples at no cost. They are in no VQA split |
+| 17 | The detector gets 2 folds, as in the plan's minimum version | Fits the credit. `finalise(n_folds=3)` gives 3 if there is budget |
+
+## Owner's answers
+
+On 27 December 2026 the owner confirmed in chat that PhysioNet access is approved and the DUA is signed, and that the supervisor or PhysioNet accepts processing on RunPod Secure Cloud GPUs. The owner asked Claude to record both in `configs/gates.yaml`. Any later change to that file is again the owner's.
+
 ## Proposals that need the owner
 
-- **Data centre and cards.** Train the detector on an RTX A5000 (24 GB, USD 0.27/h) and use the A40 (48 GB, USD 0.59/h) only for MedGemma. EU-SE-1 had both, and also the A6000, on 27 December. Whether the detector fits in 24 GB must be shown by the smoke run.
+- **Data centre and cards.** Train the detector on an RTX A5000 (24 GB, USD 0.27/h) and use the A40 (48 GB, USD 0.59/h) only for MedGemma. EU-SE-1 had both, and also the A6000, early on 27 December. By 07:38 the A5000 was out of stock everywhere, so the A40 may have to do both. Whether the detector fits in 24 GB must be shown by the smoke run.
 - **Volume size.** Start `cxr-vol` smaller than 50 GB. A volume can grow but never shrink. Decide after the PNGs have been measured.
 - **`tidak_yakin`.** Nothing in the data teaches this status. One option is a small, capped share of findings marked by 1 of 3 radiologists.

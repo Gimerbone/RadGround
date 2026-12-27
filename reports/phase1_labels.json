@@ -1,0 +1,66 @@
+{
+ "on_disk": {
+  "images": 6394,
+  "readers_per_image": {
+   "3": 6394
+  },
+  "normal_images": 2000,
+  "images_with_only_extra_labels": 0,
+  "images_present": {
+   "Aortic enlargement": 2346,
+   "Atelectasis": 62,
+   "Calcification": 177,
+   "Cardiomegaly": 1817,
+   "Consolidation": 121,
+   "ILD": 152,
+   "Infiltration": 245,
+   "Lung Opacity": 547,
+   "Nodule/Mass": 405,
+   "Other lesion": 362,
+   "Pleural effusion": 634,
+   "Pleural thickening": 882,
+   "Pneumothorax": 58,
+   "Pulmonary fibrosis": 1017
+  },
+  "images_disputed": {
+   "Aortic enlargement": 721,
+   "Atelectasis": 124,
+   "Calcification": 275,
+   "Cardiomegaly": 483,
+   "Consolidation": 232,
+   "ILD": 234,
+   "Infiltration": 368,
+   "Lung Opacity": 775,
+   "Nodule/Mass": 421,
+   "Other lesion": 772,
+   "Pleural effusion": 398,
+   "Pleural thickening": 1099,
+   "Pneumothorax": 38,
+   "Pulmonary fibrosis": 600
+  },
+  "fused_boxes_by_readers": {
+   "1": 15712,
+   "2": 4088,
+   "3": 4069
+  },
+  "extra_labels": {
+   "Clavicle fracture": 27,
+   "Edema": 13,
+   "Emphysema": 78,
+   "Enlarged PA": 131,
+   "Lung cavity": 50,
+   "Lung cyst": 32,
+   "Mediastinal shift": 150,
+   "Rib fracture": 89
+  }
+ },
+ "coordinates": {
+  "boxes": 4115,
+  "matched": 4111,
+  "rate": 0.9990279465370595,
+  "matched_same_finding": 1664,
+  "rate_same_finding": 0.40437424058323207,
+  "images_with_one_finding": 299,
+  "images_with_one_finding_matched_same": 299
+ }
+}

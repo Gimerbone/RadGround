@@ -101,15 +101,44 @@ def summarise(truth: dict[str, ImageTruth]) -> dict:
     }
 
 
+def truth_from_json(records: dict[str, dict]) -> dict[str, ImageTruth]:
+    """Inverse of ``asdict`` on each record, as saved by ``phase1 labels``."""
+    out = {}
+    for image_id, record in records.items():
+        boxes = [FusedBox(**{**b, "box": tuple(b["box"])}) for b in record["boxes"]]
+        out[image_id] = ImageTruth(**{**record, "boxes": boxes})
+    return out
+
+
 def box_match_rate(vqa_boxes: dict[str, tuple[str, tuple]], rows: pd.DataFrame) -> dict:
-    """Share of VQA boxes that equal a raw reader box of the same class, within 1 pixel."""
-    by_key: dict[tuple[str, str], list] = {}
+    """Compare each published VQA box with the raw reader boxes of its image, within 1 pixel.
+
+    ``rate`` ignores the finding, so it tests the coordinate system alone.
+    ``rate_same_finding`` also asks whether the box belongs to the finding it is filed under.
+    """
+    by_image: dict[str, list[tuple[str, tuple]]] = {}
     for r in rows[rows.class_name != NO_FINDING].itertuples():
-        by_key.setdefault((r.image_id, r.class_name), []).append(
-            (r.x_min, r.y_min, r.x_max, r.y_max)
+        by_image.setdefault(r.image_id, []).append(
+            (r.class_name, (r.x_min, r.y_min, r.x_max, r.y_max))
         )
-    hits = 0
+    hits = same = one_finding = one_finding_same = 0
     for image_id, (label, box) in vqa_boxes.items():
-        candidates = by_key.get((image_id, label), [])
-        hits += any(max(abs(a - b) for a, b in zip(c, box, strict=True)) <= 1 for c in candidates)
-    return {"boxes": len(vqa_boxes), "matched": hits, "rate": hits / max(1, len(vqa_boxes))}
+        readers = by_image.get(image_id, [])
+        owners = {
+            name for name, c in readers if max(abs(a - b) for a, b in zip(c, box, strict=True)) <= 1
+        }
+        hits += bool(owners)
+        same += label in owners
+        if len({name for name, _ in readers}) == 1:
+            one_finding += 1
+            one_finding_same += label in owners
+    n = max(1, len(vqa_boxes))
+    return {
+        "boxes": len(vqa_boxes),
+        "matched": hits,
+        "rate": hits / n,
+        "matched_same_finding": same,
+        "rate_same_finding": same / n,
+        "images_with_one_finding": one_finding,
+        "images_with_one_finding_matched_same": one_finding_same,
+    }
