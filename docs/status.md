@@ -17,6 +17,7 @@
 | Inventory | 6,394 DICOMs, all readable. All 6,115 VQA images are there, plus 279 extra abnormal ones |
 | Conversion | 6,394 PNGs, 0 failures, 2.6 GB, longest side 1,024. Originals untouched. In a sample of 3,000, over 99.7% show a bright centre and dark lungs, for normal and inverted DICOMs alike |
 | Readers | 3 per image. 2,000 images are normal for all three |
+| Patient midline | Estimated for every image, because bodies are up to about 5% off-centre (`decisions.md`, 19). The owner's 20 overlays were redrawn with it |
 | Left/right rule | Heart and aorta boxes lie on the patient's left in 96% of images, as they should |
 | Question leak test | On the rebuilt training questions the answer can no longer be guessed: balanced accuracy 0.48 to 0.50 in both languages (0.88 before) |
 

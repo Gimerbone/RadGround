@@ -34,6 +34,7 @@ class DetectorOutput(_Strict):
     image_id: str
     width: int = Field(gt=0)
     height: int = Field(gt=0)
+    midline_px: float | None = None  # patient midline; None means the picture's centre
     findings: list[Finding] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -41,9 +42,11 @@ class DetectorOutput(_Strict):
         ids = [f.id for f in self.findings]
         if len(ids) != len(set(ids)):
             raise ValueError("finding IDs must be unique")
+        if self.midline_px is not None and not 0 < self.midline_px < self.width:
+            raise ValueError("midline is outside the image")
         for f in self.findings:
             geometry.check_box(f.box_xyxy_px, self.width, self.height)
-            if f.side != geometry.patient_side(f.box_xyxy_px, self.width):
+            if f.side != geometry.patient_side(f.box_xyxy_px, self.width, self.midline_px):
                 raise ValueError(f"{f.id}: side does not match the box")
             if f.zone != geometry.zone(f.box_xyxy_px, self.height):
                 raise ValueError(f"{f.id}: zone does not match the box")
@@ -55,6 +58,7 @@ def build_detector_output(
     width: int,
     height: int,
     detections: Sequence[tuple[str, float, Sequence[float]]],
+    midline: float | None = None,
 ) -> DetectorOutput:
     """Build Contract A from ``(label, calibrated score, xyxy px)``, highest score first."""
     ordered = sorted(detections, key=lambda d: (-d[1], d[0], tuple(d[2])))
@@ -67,11 +71,13 @@ def build_detector_output(
                 label=label,
                 score=score,
                 box_xyxy_px=box,
-                side=geometry.patient_side(box, width),
+                side=geometry.patient_side(box, width, midline),
                 zone=geometry.zone(box, height),
             )
         )
-    return DetectorOutput(image_id=image_id, width=width, height=height, findings=findings)
+    return DetectorOutput(
+        image_id=image_id, width=width, height=height, midline_px=midline, findings=findings
+    )
 
 
 class VlmAnswer(_Strict):

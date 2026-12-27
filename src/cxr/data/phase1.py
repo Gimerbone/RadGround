@@ -3,6 +3,7 @@
     uv run python -m cxr.data.phase1 inventory    # counts of usable DICOMs
     uv run python -m cxr.data.phase1 labels       # fuse boxes, check VQA coordinates
     uv run python -m cxr.data.phase1 convert      # DICOM -> PNG, resumable
+    uv run python -m cxr.data.phase1 midlines     # each patient's midline
     uv run python -m cxr.data.phase1 duplicates   # near-duplicates across splits
     uv run python -m cxr.data.phase1 splits       # final splits and detector folds
     uv run python -m cxr.data.phase1 questions    # leak test on the rebuilt questions
@@ -39,6 +40,7 @@ from cxr.data.annotations import (
 from cxr.data.audit import leak_score, mask_finding
 from cxr.data.dicom import convert_file, header_problem
 from cxr.data.make_splits import SEED, finalise
+from cxr.data.midline import midline_of_file
 from cxr.data.splits import split_hash
 from cxr.data.vqa_build import ImageCase, build_rows
 from cxr.data.vqa_build import summarise as summarise_rows
@@ -150,7 +152,11 @@ def duplicate_groups(hashes: Mapping[str, np.ndarray], max_distance: int = 8) ->
 
 
 def draw_overlay(
-    png: Path, size: tuple[int, int], boxes: Iterable[tuple[str, tuple, int]], target: Path
+    png: Path,
+    size: tuple[int, int],
+    boxes: Iterable[tuple[str, tuple, int]],
+    target: Path,
+    midline: float | None = None,
 ) -> None:
     """Boxes plus the side the code assigns, so the owner can check left and right by eye.
 
@@ -163,10 +169,12 @@ def draw_overlay(
     font = ImageFont.load_default(size=20)
     draw.text((8, 8), "KANAN PASIEN", fill="cyan", font=font)
     draw.text((canvas.width - 8, 8), "KIRI PASIEN", fill="cyan", font=font, anchor="ra")
+    if midline is not None:
+        draw.line([(midline * scale, 0), (midline * scale, canvas.height)], fill="cyan", width=1)
     for label, box, readers in sorted(boxes, key=lambda b: b[2]):
         colour, width = ("yellow", 3) if readers >= 2 else ("orange", 1)
         draw.rectangle([v * scale for v in box], outline=colour, width=width)
-        text = f"{label} {readers}/3 | {patient_side(box, size[0])}"
+        text = f"{label} {readers}/3 | {patient_side(box, size[0], midline)}"
         at = (box[0] * scale + 5, box[1] * scale + 3)
         draw.text(at, text, fill=colour, font=font, stroke_width=2, stroke_fill="black")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -249,6 +257,7 @@ def main() -> None:
             "inventory",
             "labels",
             "convert",
+            "midlines",
             "duplicates",
             "splits",
             "questions",
@@ -277,6 +286,25 @@ def main() -> None:
         result = {"on_disk": summarise(have), "coordinates": box_match_rate(vqa_boxes(rows), raw)}
     elif step == "convert":
         result = convert(files, data)
+    elif step == "midlines":
+        pngs = sorted((data / "png").glob("*.png"))
+        with ProcessPoolExecutor(WORKERS) as pool:
+            shares = dict(
+                zip(
+                    (p.stem for p in pngs),
+                    pool.map(midline_of_file, pngs, chunksize=32),
+                    strict=True,
+                )
+            )
+        (data / "midlines.json").write_text(json.dumps(shares))
+        shift = np.array(list(shares.values())) - 0.5
+        result = {
+            "images": len(shares),
+            "shift_quantiles_5_25_50_75_95": np.quantile(shift, [0.05, 0.25, 0.5, 0.75, 0.95])
+            .round(4)
+            .tolist(),
+            "exactly_centred_or_failed": int((shift == 0).sum()),
+        }
     elif step == "duplicates":
         pngs = sorted((data / "png").glob("*.png"))
         with ThreadPoolExecutor(WORKERS) as pool:
@@ -300,18 +328,28 @@ def main() -> None:
         # Validation questions stay out as well: this only checks the recipe.
         truth = truth_from_json(json.loads((data / "truth.json").read_text()))
         sizes = json.loads((data / "sizes.json").read_text())
+        middle = json.loads((data / "midlines.json").read_text())
         images = [i for i in splits["vqa_train"] if i in sizes]
-        result = question_report({i: ImageCase(truth[i], *sizes[i], None) for i in images})
+        result = question_report(
+            {i: ImageCase(truth[i], *sizes[i], None, middle[i] * sizes[i][0]) for i in images}
+        )
     else:
         truth = json.loads((data / "truth.json").read_text())
         sizes = json.loads((data / "sizes.json").read_text())
+        middle = json.loads((data / "midlines.json").read_text())
         # Never from the locked test images.
         usable = [i for i in splits["vqa_train"] if i in sizes and truth.get(i, {}).get("boxes")]
         folder = ROOT / "reports/private/overlays"
         chosen = random.Random(2026).sample(usable, 20)
         for n, i in enumerate(chosen, 1):
             boxes = [(b["label"], tuple(b["box"]), b["n_readers"]) for b in truth[i]["boxes"]]
-            draw_overlay(data / "png" / f"{i}.png", tuple(sizes[i]), boxes, folder / f"{n:02d}.png")
+            draw_overlay(
+                data / "png" / f"{i}.png",
+                tuple(sizes[i]),
+                boxes,
+                folder / f"{n:02d}.png",
+                middle[i] * sizes[i][0],
+            )
         result = {"overlays_for_the_owner": len(chosen), "folder": str(folder)}
 
     report = ROOT / "reports" / f"phase1_{step}.json"

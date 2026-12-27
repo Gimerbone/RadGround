@@ -22,7 +22,7 @@ Zone = Literal["atas", "tengah", "bawah"]
 Box = tuple[float, float, float, float]
 
 # A box counts as spanning the midline when at least this share of its width lies on each
-# side. The image midline is only roughly the patient's midline, so a sliver is ignored.
+# side. The midline is an estimate, so a sliver is ignored.
 MIDLINE_MIN_SHARE = 0.10
 
 
@@ -113,12 +113,16 @@ def check_box(box: Sequence[float], width: int, height: int) -> None:
         raise ValueError("box is empty, inverted or outside the image")
 
 
-def patient_side(box: Sequence[float], width: int) -> Side:
-    """Patient side of a box on a standard frontal image (patient's right = image left)."""
+def patient_side(box: Sequence[float], width: int, midline: float | None = None) -> Side:
+    """Patient side of a box on a standard frontal image (patient's right = image left).
+
+    ``midline`` is the patient's midline in original pixels, from ``cxr.data.midline``.
+    Without it the centre of the picture is used.
+    """
     x0, _, x1, _ = box
     if x1 <= x0:
         raise ValueError("box has no width")
-    middle = width / 2
+    middle = width / 2 if midline is None else midline
     left_of_picture = (min(x1, middle) - min(x0, middle)) / (x1 - x0)
     if MIDLINE_MIN_SHARE <= left_of_picture <= 1 - MIDLINE_MIN_SHARE:
         return "tengah"

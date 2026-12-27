@@ -56,7 +56,16 @@ def test_gated_entry_points_check_before_touching_files(monkeypatch, tmp_path):
     monkeypatch.setattr(phase1, "load_paths", lambda: pytest.fail("read paths before the gate"))
     with pytest.raises(gates.GateClosed):
         load_truth(tmp_path / "does_not_exist.csv")
-    steps = ("inventory", "labels", "convert", "duplicates", "splits", "questions", "overlays")
+    steps = (
+        "inventory",
+        "labels",
+        "convert",
+        "midlines",
+        "duplicates",
+        "splits",
+        "questions",
+        "overlays",
+    )
     for step in steps:
         monkeypatch.setattr(sys, "argv", ["phase1", step])
         with pytest.raises(gates.GateClosed):

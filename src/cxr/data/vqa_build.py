@@ -102,6 +102,11 @@ class ImageCase:
     height: int
     # Out-of-fold for training images. None builds rows without detector findings.
     detector: DetectorOutput | None
+    midline: float | None = None  # original pixels; None means the picture's centre
+
+    def __post_init__(self) -> None:
+        if self.detector is not None and self.detector.midline_px != self.midline:
+            raise ValueError("detector output and case use different midlines")
 
 
 @dataclass(frozen=True)
@@ -146,7 +151,7 @@ def _join(items: list[str], lang: Lang) -> str:
 def _places(case: ImageCase, boxes: list[FusedBox], lang: Lang) -> str:
     found = []
     for b in sorted(boxes, key=lambda b: (-b.n_readers, b.box)):
-        side = _SIDE[lang][geometry.patient_side(b.box, case.width)]
+        side = _SIDE[lang][geometry.patient_side(b.box, case.width, case.midline)]
         place = f"{side}, {_ZONE[lang][geometry.zone(b.box, case.height)]}"
         if place not in found:
             found.append(place)
@@ -200,7 +205,7 @@ def _answer(
         text = f"Tampak {names}." if idn else f"{names} can be seen."
     elif kind == "Which":
         order = ("kanan", "kiri", "tengah")
-        seen = {geometry.patient_side(b.box, case.width) for b in boxes}
+        seen = {geometry.patient_side(b.box, case.width, case.midline) for b in boxes}
         sides = _join([_SIDE[lang][s] for s in order if s in seen], lang)
         text = (
             f"Kelainan tampak di {sides} pasien."

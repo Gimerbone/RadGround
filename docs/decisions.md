@@ -23,6 +23,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 16 | The abnormal images on disk that are outside the VQA set also train the detector | More examples at no cost. They are in no VQA split |
 | 17 | The detector gets 2 folds, as in the plan's minimum version | Fits the credit. `finalise(n_folds=3)` gives 3 if there is budget |
 | 18 | The 10% midline rule (8) stays. Side scoring in Phase 5 must report kanan/kiri swaps as errors and "tengah" against a neighbouring side separately, as borderline | The owner noticed "tengah" is inconsistent. On training images, two readers' boxes for one lesion get different sides in 3.7% of 12,107 pairs, never kanan against kiri. 409 of about 445 cases are aortic enlargement, which lies next to the midline. Shares from 5% to 40% gave 1.9% to 4.5%, and the low end only by almost giving up "tengah" |
+| 19 | Sides are measured from each patient's own midline, not the picture's centre. It is the line around which the upper chest mirrors best (`cxr/data/midline.py`), and falls back to the centre when the search fails (57 of 6,394 images) | The owner's idea. On all training images the spread (IQR) of aorta positions around the midline falls from 4.2% to 1.7% of the width, and aorta boxes labelled "tengah" from 26% to 9%. It does not make readers agree more: their boxes for one lesion get different sides in 4.1% of pairs (3.7% before), so item 18's scoring rule stays. The API must use the same function |
 
 ## Owner's answers
 
