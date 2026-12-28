@@ -46,5 +46,5 @@ Still to do: the queue, its connection to the workspace, the case list, the prio
 ## After that
 
 1. Detector training, once approved: `uv run --group train python -m cxr.detector.train --fold 0`, then `--fold 1`. Ctrl+C or a file `data/detector/STOP` stops it; the same command continues it.
-2. Thresholds and calibration on `vqa_val` only, then connect the detector to the service (`Detector` in `src/cxr/api/app.py`).
+2. `uv run --group train python -m cxr.detector.release fold0` (later `fold0 fold1`): calibration and threshold on `vqa_val` only. After that the app finds the detector by itself.
 3. MedGemma on RunPod: show balance, plan and prices first, and wait for one yes.

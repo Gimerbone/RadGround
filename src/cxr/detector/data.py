@@ -48,6 +48,20 @@ def load_items(data: Path, image_ids: Sequence[str]) -> list[Item]:
     return items
 
 
+def place(
+    image: Image.Image, width: int, scale: float, dx: float, dy: float, side: int
+) -> np.ndarray:
+    """The picture on a black square. ``scale`` is output pixels per original pixel."""
+    k = image.width / width / scale  # pixels of `image` per output pixel
+    picture = image.convert("L").transform(
+        (side, side),
+        Image.Transform.AFFINE,
+        (k, 0, -dx * k, 0, k, -dy * k),
+        resample=Image.Resampling.BILINEAR,
+    )
+    return np.asarray(picture)
+
+
 def prepare(
     item: Item, side: int, rng: np.random.Generator | None = None
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -62,14 +76,7 @@ def prepare(
         dx = rng.uniform(-0.05, 0.05) * side + (side - item.width * scale) / 2
         dy = rng.uniform(-0.05, 0.05) * side + (side - item.height * scale) / 2
     with Image.open(item.png) as image:
-        k = image.width / item.width / scale  # PNG pixels per output pixel
-        picture = image.convert("L").transform(
-            (side, side),
-            Image.Transform.AFFINE,
-            (k, 0, -dx * k, 0, k, -dy * k),
-            resample=Image.Resampling.BILINEAR,
-        )
-    pixels = np.asarray(picture)
+        pixels = place(image, item.width, scale, dx, dy, side)
     if rng is not None:
         table = np.linspace(0, 1, 256) ** rng.uniform(0.8, 1.25)
         table = (table - 0.5) * rng.uniform(0.85, 1.15) + 0.5 + rng.uniform(-0.08, 0.08)

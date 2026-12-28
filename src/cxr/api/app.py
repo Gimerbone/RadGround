@@ -25,6 +25,7 @@ from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartParser
 from starlette.middleware.cors import CORSMiddleware
 
+from cxr.api.detector import Detector, load_detector
 from cxr.api.reviews import (
     NO_PRIORITIES,
     Conflict,
@@ -66,12 +67,6 @@ def problem(status: int, code: str, **more) -> JSONResponse:
 def conflict(error: Conflict) -> JSONResponse:
     current = error.current and error.current.model_dump(mode="json")
     return problem(409, "conflict", current=current)
-
-
-@dataclass(frozen=True)
-class Detector:
-    version: str
-    detect: Callable[[Study], DetectorOutput]  # already cut at the operating threshold
 
 
 @dataclass(frozen=True)
@@ -168,6 +163,7 @@ def create_app(
     app = FastAPI(title="CXR local service", version="1", docs_url=None, redoc_url=None)
     store, studies = Revisions(saved / "reviews", Review), _Studies()
     settings = Revisions(saved / "settings", Priorities)
+    detector = detector or load_detector(saved / "detector")
     one_at_a_time = threading.Lock()  # one graphics card
 
     @app.exception_handler(NotAnImage)

@@ -24,7 +24,7 @@ class DetectionImage:
     is_normal: bool = False
 
 
-def _match(
+def matches(
     images: Sequence[DetectionImage], label: str, iou: float
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Scores and hit flags over all images, best score first, and the number of true boxes.
@@ -54,7 +54,7 @@ def _match(
 
 def average_precision(images: Sequence[DetectionImage], label: str, iou: float = 0.5) -> float:
     """Area under the interpolated precision-recall curve. NaN when the class has no box."""
-    scores, hits, total = _match(images, label, iou)
+    scores, hits, total = matches(images, label, iou)
     if total == 0:
         return float("nan")
     if len(hits) == 0:
@@ -81,7 +81,7 @@ def sensitivity_at_fp(
     iou: float = 0.5,
 ) -> float:
     """Share of true boxes found at the loosest cut with at most that many false boxes per image."""
-    parts = [_match(images, lab, iou) for lab in labels]
+    parts = [matches(images, lab, iou) for lab in labels]
     total = sum(p[2] for p in parts)
     if total == 0 or not images:
         return float("nan")

@@ -22,6 +22,9 @@ class Converted:
     height: int
 
 
+LONGEST = 1024  # longest side of the stored PNGs, which the detector learns from
+
+
 def to_uint8(ds: pydicom.Dataset) -> Converted:
     pixels = ds.pixel_array
     if pixels.ndim != 2:
@@ -47,7 +50,7 @@ def resize_longest(image: np.ndarray, longest: int) -> np.ndarray:
     return np.asarray(Image.fromarray(image).resize(size, Image.Resampling.LANCZOS))
 
 
-def convert_file(source: Path, target: Path, longest: int = 1024) -> tuple[int, int]:
+def convert_file(source: Path, target: Path, longest: int = LONGEST) -> tuple[int, int]:
     """Write one PNG and return the ORIGINAL (width, height). Atomic, so safe to resume."""
     result = to_uint8(pydicom.dcmread(source))
     target.parent.mkdir(parents=True, exist_ok=True)
