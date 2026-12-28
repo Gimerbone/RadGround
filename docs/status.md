@@ -51,7 +51,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
 - **Waits for the detector:** automatic findings. **Waits for MedGemma:** questions and answers.
-- **Batch review:** the service can store which findings a doctor calls urgent. The case list itself is in progress.
+- **Batch review:** the service can store which findings a doctor calls urgent. The case list itself is started on branch `batch-review`, see `continue.md`.
 
 ## Next: Phase 2
 
