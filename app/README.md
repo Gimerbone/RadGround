@@ -21,10 +21,11 @@ picture the doctor opens goes first. `L` hides the list, Page Up and Page Down g
 
 - **The order is a reading aid, not a measure of how ill someone is.** First what needs a check by hand
   (unreadable, or the DICOM header warns), then the highest priority level among the AI's findings, then the
-  highest AI score. Pictures in which the AI found nothing come last and are never called normal.
+  AI's score for the finding with that level. Pictures in which the AI found nothing come last and are never called normal.
 - **No priority is preset.** A doctor sets them under "Atur prioritas", with their name. A finding without a
   level stands between Sedang and Rendah.
-- **The list never moves by itself.** New results wait for "Perbarui urutan", and the open case keeps its
+- **The list does not move under the doctor's hand.** It orders itself once, when the screening ends and no picture
+  is open. After that, new results wait for "Perbarui urutan", and the open case keeps its
   place. A saved review does not move a case, because the order uses only the AI's result.
 - **The list is not stored, reviews are.** After opening the same folder again, the AI checks it again, but
   every picture with a saved review shows it, and its stored AI result is used.
