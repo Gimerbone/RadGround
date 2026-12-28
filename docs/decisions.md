@@ -34,6 +34,9 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 27 | Starting rule for the threshold: the lowest one with at most 0.5 false boxes per image and a box on at most 20% of normal images, on `vqa_val` (`cxr.detector.release`) | One false box per image, as in the handoff's metric, would mark most normal X-rays and make a ranked batch useless. To be confirmed when real validation results exist |
 | 28 | In a batch, a case is placed by its most urgent finding and that finding's own score. Files that cannot be read or are not frontal chest X-rays stand on top as "perlu dicek manual" | Otherwise a sure but harmless finding would lift a case with a doubtful urgent one above a case where the urgent finding is sure |
 | 29 | Every saved review records the detector version | Later nobody could tell which version the doctor corrected |
+| 30 | A visual grounding model (MM Grounding DINO Tiny) replaces the RT-DETRv2 detector. Plan in `grounding.md` | The owner said on 29 December 2026 that the app is required to use one. RT-DETRv2 takes no text, so it is not one. Items 17, 24, 26 and 27 stay; the times in 20 no longer apply |
+| 31 | MedGemma still writes no coordinates | Fine-tuned MedGemma found 9% of the boxes in the VinDr-CXR-VQA paper. Two separate models also make a disagreement visible |
+| 32 | The app will search only for the 14 trained findings | For any other word the boxes are untested, but would look just as sure |
 
 ## Owner's answers
 

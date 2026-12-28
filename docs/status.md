@@ -1,4 +1,4 @@
-# Status: 27 December 2026
+# Status: 29 December 2026
 
 **Phase 1 has run on the real data. All three gate conditions pass.**
 
@@ -54,9 +54,11 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Batch review works:** a folder or several files become a list. The AI checks them in the background, and the list is ordered by the priorities a doctor set, then by score. Nothing is preset. Checked with 40 synthetic patients and with 500 small pictures.
 - **Ready for the detector:** after training, `cxr.detector.release` calibrates it and the app uses it. With untrained full-size models: 0.35 s per picture for two folds on the RTX 3050, about 3 s on the processor, 14 s for the first picture.
 
-## Next: Phase 2
+## Next: Phase 2, changed on 29 December 2026
 
-1. Free: train the 2 detector folds on the owner's RTX 3050, about 6.5 h for 12 passes with the laptop left alone, plus validation. Starts only on the owner's word. The code can learn: on 12 training images it reached mAP50 1.0. That says nothing about new patients.
+**The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Plan, reasons and measurements: `grounding.md`. Nothing is switched yet.
+
+1. Free: switch the training code, calibration and service to the grounding model, then train 2 folds on the owner's RTX 3050. Roughly 1.5 h per pass at 800 px, so about 18 h for 12 passes, over several nights. The long run starts only on the owner's word.
 2. Then: `cxr.detector.release fold0` for calibration and threshold on `vqa_val`. The connection to the app is finished.
 3. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
 
@@ -64,4 +66,4 @@ The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma 
 
 ## Not started
 
-The long detector training, MedGemma runs, calibration on real results and the RunPod scripts.
+The switch to the grounding model, its long training, MedGemma runs, calibration on real results and the RunPod scripts.
