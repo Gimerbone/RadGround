@@ -32,6 +32,10 @@
 </dialog>
 
 <style>
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
   dialog {
     width: min(480px, calc(100vw - 48px));
     max-height: calc(100vh - 48px);
@@ -40,7 +44,7 @@
     border-radius: 6px;
     background: var(--chrome);
     color: var(--text);
-    overflow-y: auto;
+    overflow: hidden;
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 0.6);
@@ -49,9 +53,14 @@
     font-size: 18px;
     line-height: 1.3;
   }
+  /* Only this part scrolls, so the buttons are always there. The padding is for focus rings. */
   .body {
-    margin: 10px 0 20px;
+    min-height: 0;
+    margin: 6px -6px 16px;
+    padding: 4px 6px;
+    overflow: hidden auto;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .actions {

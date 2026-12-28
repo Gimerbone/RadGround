@@ -1,7 +1,8 @@
 # Desktop app (Tauri 2)
 
 The doctor's screen of the CXR assistant: open an X-ray (DICOM, PNG, JPEG), correct the AI's boxes and
-findings or draw new ones, and save the review. The app starts the Python service in `src/cxr/api` and talks
+findings or draw new ones, and save the review. Or open many at once: the AI goes through them in the
+background and puts them in a reading order. The app starts the Python service in `src/cxr/api` and talks
 to it as described in [API.md](API.md). Without a trained model, everything except automatic findings and
 question answering works.
 
@@ -10,6 +11,25 @@ Research prototype. Not for diagnosis.
 ![Editing a finding](docs/1-edit.png)
 
 More in `docs/`, all with made-up pictures.
+
+## Many patients
+
+![The list](docs/7-list.png)
+
+Choose a folder (Ctrl+Shift+O), or open or drop several files. The AI checks them one at a time, and the
+picture the doctor opens goes first. `L` hides the list, Page Up and Page Down go through it.
+
+- **The order is a reading aid, not a measure of how ill someone is.** First what needs a check by hand
+  (unreadable, or the DICOM header warns), then the highest priority level among the AI's findings, then the
+  highest AI score. Pictures in which the AI found nothing come last and are never called normal.
+- **No priority is preset.** A doctor sets them under "Atur prioritas", with their name. A finding without a
+  level stands between Sedang and Rendah.
+- **The list never moves by itself.** New results wait for "Perbarui urutan", and the open case keeps its
+  place. A saved review does not move a case, because the order uses only the AI's result.
+- **The list is not stored, reviews are.** After opening the same folder again, the AI checks it again, but
+  every picture with a saved review shows it, and its stored AI result is used.
+- **Files that are not X-rays are skipped and counted.** A file named like a picture always stays in the
+  list, also when it is broken.
 
 ## Run
 
@@ -50,6 +70,9 @@ out of step.
 | | |
 |---|---|
 | `src/lib/workspace.svelte.ts` | The state: open picture, findings, undo, saving, conflicts, unsaved work |
+| `src/lib/batch.svelte.ts` | The list of pictures: the queue, failures, what each row knows |
+| `src/lib/cases.ts`, `files.ts` | Order and filters; which files of a folder can be X-rays |
+| `src/lib/priorities.svelte.ts` | The doctor's priority per finding |
 | `src/lib/viewport.ts`, `edit.ts` | Screen to image and back; moving, resizing and drawing boxes |
 | `src/lib/review.ts` | The doctor's findings next to the AI's, and the review that is sent |
 | `src/lib/contracts.ts`, `client.ts`, `http.ts` | Checks on every response, and the requests |
@@ -71,7 +94,6 @@ out of step.
 - **Svelte 5, no component library, system fonts.** Valibot checks responses without `eval`, which the CSP
   forbids.
 - **No installer yet** (`bundle.active` is false), so nothing is downloaded or signed.
-- The first grid column in `App.svelte` is kept free for the case list of a later batch review.
 
 ## Privacy
 
@@ -81,6 +103,8 @@ out of step.
   app's own page. The page has no other Tauri permission (`src-tauri/capabilities/main.json` is empty).
 - Patient data and the file name appear only in the details drawer, which is closed for every new picture. The
   file name is never sent. The reviewer's name is saved with the review.
+- The list shows numbers. File names, which may hold a patient's name, appear only after a click, and that
+  choice is not remembered. Rows keep no DICOM tags and no pixels.
 - The window uses a private WebView2 profile, so the page remembers nothing between starts.
 - The app has no telemetry. WebView2 is part of Windows and follows the Windows diagnostic settings.
 

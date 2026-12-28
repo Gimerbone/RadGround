@@ -166,6 +166,10 @@ def create_app(
     detector = detector or load_detector(saved / "detector")
     one_at_a_time = threading.Lock()  # one graphics card
 
+    def detect_with(model: Detector, s: Study) -> DetectorOutput:
+        # Kept in every saved review: later nobody could tell which version it was.
+        return model.detect(s).model_copy(update={"detector": model.version})
+
     @app.exception_handler(NotAnImage)
     async def _not_an_image(*_):
         return problem(415, "not_an_image")
@@ -225,7 +229,7 @@ def create_app(
         if detector is None:
             return problem(503, "no_model")
         with one_at_a_time:
-            found = detector.detect(s)
+            found = detect_with(detector, s)
         return found.model_dump(mode="json")
 
     @app.post("/analyze")
@@ -242,7 +246,7 @@ def create_app(
             return texts[-1]
 
         with one_at_a_time:
-            found = detector.detect(s)
+            found = detect_with(detector, s)
             checked = answer_and_check(attempt, found, question)
         vlm = parse_vlm_answer(texts[-1])
         return {

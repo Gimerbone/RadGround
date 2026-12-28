@@ -35,6 +35,7 @@ class DetectorOutput(_Strict):
     width: int = Field(gt=0)
     height: int = Field(gt=0)
     midline_px: float | None = None  # patient midline; None means the picture's centre
+    detector: str | None = Field(default=None, max_length=200)  # version that found this
     findings: list[Finding] = Field(default_factory=list)
 
     @model_validator(mode="after")

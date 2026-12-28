@@ -15,6 +15,7 @@
   --warn: #f2bf66;
   --danger: #ff9d90;
   --panel: clamp(320px, 24vw, 400px);
+  --cases: clamp(264px, 18vw, 320px);
   --mark: Bahnschrift, 'DIN Alternate', 'Segoe UI', sans-serif;
 }
 * {

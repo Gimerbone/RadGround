@@ -1,5 +1,6 @@
 /** Wording that more than one component needs, or that follows from data. */
-import { FINDINGS, type CheckedAnswer, type Finding, type Label, type Study, type VlmAnswer } from './contracts';
+import { leadOf, needsCheck, topLabels, type Case, type Filter } from './cases';
+import { FINDINGS, type CheckedAnswer, type Finding, type Label, type Level, type Levels, type Study, type VlmAnswer } from './contracts';
 import type { Origin } from './review';
 
 const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string> = {
@@ -55,6 +56,45 @@ export const ORIGIN_TEXT: Record<Origin, string> = {
 };
 
 export const KIND_TEXT: Record<Study['kind'], string> = { dicom: 'DICOM', png: 'PNG', jpeg: 'JPEG' };
+
+export const LEVEL_TEXT: Record<Level, string> = { high: 'Tinggi', medium: 'Sedang', low: 'Rendah' };
+
+export const FILTER_TEXT: Record<Filter, string> = { all: 'Semua', open: 'Belum ditinjau', final: 'Selesai', check: 'Perlu dicek' };
+
+export interface CaseText {
+  /** What was found, by the doctor if there is a saved review, else by the AI. */
+  summary: string;
+  /** Who says so. null: nobody yet. */
+  by: 'ai' | 'doctor' | null;
+  state: string;
+  /** What gives the case its place in the order. */
+  place: string;
+  /** Why someone has to look at this case. */
+  check: string;
+}
+
+const PHASE_TEXT: Record<Case['state'], string> = { waiting: 'Menunggu', checking: 'Sedang diperiksa', done: 'Diperiksa AI', failed: 'Gagal diperiksa' };
+
+/** No findings by the AI is never called normal. Only a doctor can say that. */
+export function caseText(c: Case, levels: Levels): CaseText {
+  const check = c.state === 'failed' ? c.problem : needsCheck(c) ? c.warnings.join(' ') : '';
+  const lead = leadOf(c, levels);
+  const ai = lead ? `AI ${scoreText(lead.score)}` : '';
+  if (c.review) {
+    const { status, labels } = c.review;
+    const nothing = status === 'final' ? 'Normal, tidak ada temuan' : 'Belum ada temuan';
+    const state = status === 'final' ? 'Selesai, oleh dokter' : 'Draf dokter';
+    return { summary: labels.join(', ') || nothing, by: 'doctor', state, place: ai, check };
+  }
+  if (!c.ai) return { summary: '', by: null, state: c.state === 'done' ? 'Belum ditinjau' : PHASE_TEXT[c.state], place: '', check };
+  return {
+    summary: topLabels(c, levels).join(', ') || 'AI tidak menemukan kelainan',
+    by: 'ai',
+    state: ai ? `${ai}, ${c.ai.findings.length} temuan` : 'Diperiksa AI',
+    place: lead?.level ? `Prioritas ${LEVEL_TEXT[lead.level].toLowerCase()}` : '',
+    check,
+  };
+}
 
 const timeOfDay = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
 const dayAndTime = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -117,4 +157,7 @@ export const SHORTCUTS: [string, string][] = [
   ['Geser lebih jauh', 'Shift Panah'],
   ['Hapus kotak terpilih', 'Delete'],
   ['Batalkan, lepas pilihan', 'Esc'],
+  ['Buka folder', 'Ctrl Shift O'],
+  ['Daftar foto', 'L'],
+  ['Foto sebelumnya, berikutnya', 'Page Up, Page Down'],
 ];

@@ -2,7 +2,9 @@
   import AskPanel from './components/AskPanel.svelte';
   import DetailsDrawer from './components/DetailsDrawer.svelte';
   import FindingsPanel from './components/FindingsPanel.svelte';
+  import CaseList from './components/CaseList.svelte';
   import Icon from './components/Icon.svelte';
+  import PrioritiesDialog from './components/PrioritiesDialog.svelte';
   import ProblemNote from './components/ProblemNote.svelte';
   import ReviewDialogs from './components/ReviewDialogs.svelte';
   import SaveBar from './components/SaveBar.svelte';
@@ -13,6 +15,7 @@
   import { CLOSE_EVENT, desktop } from './lib/desktop';
   import { NEUTRAL, type Display } from './lib/display';
   import { moveBox } from './lib/edit';
+  import { fromDrop, fromPicker } from './lib/files';
   import { answerBoxes, PENDING_KEY, reviewBoxes } from './lib/film';
   import { KIND_TEXT } from './lib/text';
   import { Workspace } from './lib/workspace.svelte';
@@ -21,6 +24,7 @@
   void ws.connect();
 
   let picker: HTMLInputElement;
+  let folderPicker: HTMLInputElement;
   let viewer = $state<ReturnType<typeof Viewer>>();
   let tool = $state<Tool>('select');
   let display = $state.raw<Display>(NEUTRAL);
@@ -29,6 +33,8 @@
   let tab = $state<'findings' | 'ask'>('findings');
   let details = $state(false);
   let settings = $state(false);
+  let priorities = $state(false);
+  let listed = $state(true);
   let finishing = $state(false);
   let dropping = $state(false);
 
@@ -39,7 +45,13 @@
       ? answerBoxes(ws.answer!.analysis)
       : reviewBoxes(ws.edits.findings, ws.ai, ws.pending, originals, (finding) => ws.boxOf(finding)),
   );
-  const dialogOpen = $derived(settings || finishing || ws.conflict !== null || ws.leaving !== null);
+  const { batch } = ws;
+  /** Several pictures were opened. The one on screen may still be another. */
+  const showsList = $derived(batch.active && listed);
+  const openCase = $derived(batch.find(batch.open));
+  /** Picked while the service was starting. */
+  const queued = $derived(ws.queued !== null && ws.service.kind === 'starting');
+  const dialogOpen = $derived(settings || priorities || finishing || ws.conflict !== null || ws.leaving !== null);
 
   // Every new picture starts fresh: nothing private stays open, no odd contrast is left over.
   $effect(() => {
@@ -54,11 +66,20 @@
 
   const restart = () => void ws.connect(true);
 
-  function onpick() {
-    const file = picker.files?.[0];
-    picker.value = ''; // so the same file can be picked again
-    if (file) void ws.openFile(file);
+  function onpick(event: Event & { currentTarget: HTMLInputElement }) {
+    const sources = fromPicker(event.currentTarget.files ?? []);
+    event.currentTarget.value = ''; // so the same file can be picked again
+    if (sources.length) openAll(sources);
   }
+
+  function openAll(sources: Parameters<typeof ws.openFiles>[0]) {
+    listed = true;
+    void ws.openFiles(sources);
+  }
+
+  /** From the case that is on its way, so that pressing the key twice goes two further. */
+  const neighbour = (by: -1 | 1) => batch.neighbour(by, ws.openingCase ?? batch.open);
+  const step = (by: -1 | 1) => void ws.openCase(neighbour(by));
 
   function startDrawing() {
     tab = 'findings';
@@ -100,6 +121,7 @@
     '=': () => viewer?.zoomBy(1.25),
     '-': () => viewer?.zoomBy(0.8),
     delete: () => ws.selected && !showsAnswer && ws.remove(ws.selected),
+    l: () => batch.active && (listed = !listed),
     escape,
   };
   const ARROWS: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
@@ -110,20 +132,27 @@
       if (dialogOpen && key !== 'o' && key !== 's') return;
       const typing = isTextField(event.target);
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
-      if (key === 'o') dialogOpen || picker.click();
+      if (key === 'o') dialogOpen || (event.shiftKey ? folderPicker : picker).click();
       else if (key === 's') dialogOpen || saveDraft();
       else if ((key === 'z' || key === 'y') && !typing && current && !showsAnswer) redo ? ws.redo() : ws.undo();
       else return;
       event.preventDefault();
       return;
     }
-    if (event.altKey || event.metaKey || dialogOpen || !current) return;
+    if (event.altKey || event.metaKey || dialogOpen || !(current || batch.active)) return;
     if (isTextField(event.target)) {
       if (key === 'escape') (event.target as HTMLElement).blur();
       return;
     }
+    const pages = { pageup: -1, pagedown: 1 }[key] as -1 | 1 | undefined;
+    if (pages) {
+      if (!batch.active || (event.target as Element).closest('.drawer')) return;
+      event.preventDefault();
+      return step(pages);
+    }
+    if (!current && key !== 'l') return;
     // Sliders, tabs and lists use the arrow keys themselves.
-    const ownsArrows = (event.target as Element).closest('input, [role=tablist], .drawer');
+    const ownsArrows = (event.target as Element).closest('input, [role=tablist], .drawer, .cases');
     const direction = ARROWS[key];
     if (direction ? ownsArrows : !PLAIN_KEYS[key]) return;
     event.preventDefault();
@@ -146,8 +175,7 @@
   function ondrop(event: DragEvent) {
     event.preventDefault(); // otherwise the window would navigate to the dropped file
     dropping = false;
-    const file = event.dataTransfer?.files[0];
-    if (file && !dialogOpen) void ws.openFile(file);
+    if (event.dataTransfer?.files.length && !dialogOpen) openAll(fromDrop(event.dataTransfer));
   }
 
   // For a reload. Closing the window is handled with main.rs, see CLOSE_EVENT.
@@ -183,17 +211,66 @@
 />
 
 <div class="app" {@attach listenForClose}>
-  <input class="sr" type="file" accept=".dcm,.dicom,.png,.jpg,.jpeg,application/dicom" bind:this={picker} onchange={onpick} tabindex="-1" aria-hidden="true" />
+  <input class="sr" type="file" accept=".dcm,.dicom,.png,.jpg,.jpeg,application/dicom" bind:this={picker} multiple onchange={onpick} tabindex="-1" aria-hidden="true" />
+  <input class="sr folder" type="file" webkitdirectory bind:this={folderPicker} onchange={onpick} tabindex="-1" aria-hidden="true" />
 
   <header>
     <button type="button" class="plain" onclick={() => picker.click()} data-tip="Buka berkas" data-key="Ctrl O" data-side="below-start">
       <Icon name="open" /> Buka
     </button>
+    <button
+      type="button"
+      class="icon plain"
+      aria-label="Buka folder"
+      onclick={() => folderPicker.click()}
+      data-tip="Buka folder"
+      data-key="Ctrl Shift O"
+      data-side="below-start"
+    >
+      <Icon name="folder" />
+    </button>
+    {#if batch.active}
+      <button
+        type="button"
+        class="plain"
+        aria-pressed={listed}
+        onclick={() => (listed = !listed)}
+        data-tip="Daftar foto"
+        data-key="L"
+        data-side="below-start"
+      >
+        <Icon name="list" /> Daftar
+      </button>
+      <button
+        type="button"
+        class="icon plain"
+        aria-label="Foto sebelumnya"
+        disabled={batch.open === null || neighbour(-1) === null}
+        onclick={() => step(-1)}
+        data-tip="Foto sebelumnya"
+        data-key="Page Up"
+        data-side="below-start"
+      >
+        <Icon name="previous" />
+      </button>
+      <button
+        type="button"
+        class="icon plain"
+        aria-label="Foto berikutnya"
+        disabled={neighbour(1) === null}
+        onclick={() => step(1)}
+        data-tip="Foto berikutnya"
+        data-key="Page Down"
+        data-side="below-start"
+      >
+        <Icon name="next" />
+      </button>
+    {/if}
     {#if current}
       <!-- Not the file name: it often holds the patient's name. It is in the details. -->
       <p>
         {#if ws.demo}<strong class="demo">Demo: gambar dan temuan buatan</strong>{:else}
-          Foto {KIND_TEXT[current.study.kind]}, {current.study.width} x {current.study.height}
+          {#if batch.open !== null}<strong>Foto {batch.open} dari {batch.cases.length},</strong>{:else}Foto{/if} {KIND_TEXT[current.study.kind]}, {current.study.width} x {current.study.height}
         {/if}
       </p>
     {/if}
@@ -222,8 +299,8 @@
     </button>
   </header>
 
-  <!-- The first column is kept free for the case list of the batch review. -->
   <main>
+    {#if showsList}<CaseList {ws} onpriorities={() => (priorities = true)} onrestart={restart} />{/if}
     {#if current}
       <ToolRail
         {tool}
@@ -267,9 +344,12 @@
         {/key}
       {:else}
         <div class="empty">
-          {#if ws.opening || ws.queued}
+          {#if ws.gathering}
+            <h1>Membaca daftar berkas</h1>
+            <progress aria-label="Membaca daftar berkas"></progress>
+          {:else if ws.opening || queued}
             <h1>Membuka foto</h1>
-            <p>{ws.queued ? 'Menunggu layanan siap.' : 'Membaca berkas.'}</p>
+            <p>{queued ? 'Menunggu layanan siap.' : 'Membaca berkas.'}</p>
             <progress aria-label="Membuka foto"></progress>
           {:else if ws.service.kind === 'starting'}
             <h1>Menyiapkan layanan</h1>
@@ -280,14 +360,29 @@
             <p role="alert">{ws.service.message}</p>
             <button type="button" class="primary" onclick={restart}>Coba lagi</button>
             {#if ws.service.detail}<details><summary>Rincian teknis</summary><pre>{ws.service.detail}</pre></details>{/if}
+          {:else if openCase}
+            <h1>Foto {openCase.number} perlu dicek manual</h1>
+            <p role="alert">{openCase.problem}</p>
+            <button type="button" onclick={() => ws.openCase(openCase.number)}>Coba buka lagi</button>
+          {:else if batch.active}
+            <h1>{batch.cases.length} foto siap ditinjau</h1>
+            <p>
+              Pilih foto dari daftar.
+              {#if batch.hasDetector && batch.run === 'done'}AI sudah memeriksa semuanya.
+              {:else if batch.hasDetector}AI memeriksa satu per satu di latar belakang, dan foto yang Anda buka selalu didahulukan.{/if}
+            </p>
+            <button type="button" class="primary" onclick={() => step(1)}>Buka foto teratas</button>
           {:else}
             <h1>Buka foto rontgen dada</h1>
-            <p>Letakkan berkas DICOM, PNG, atau JPEG di sini. Foto harus tampak depan (PA atau AP).</p>
-            <button type="button" class="primary" onclick={() => picker.click()}>Pilih berkas</button>
+            <p>Letakkan berkas DICOM, PNG, atau JPEG di sini, atau satu folder untuk banyak pasien. Foto harus tampak depan (PA atau AP).</p>
+            <div class="choices">
+              <button type="button" class="primary" onclick={() => picker.click()}>Pilih berkas</button>
+              <button type="button" onclick={() => folderPicker.click()}>Pilih folder</button>
+            </div>
           {/if}
         </div>
       {/if}
-      {#if current && ws.opening}<p class="busy" role="status">Membuka foto</p>{/if}
+      {#if current && (ws.opening || queued)}<p class="busy" role="status">Membuka foto</p>{/if}
       {#if ws.problem}
         <div class="over"><ProblemNote problem={ws.problem} onrestart={restart} onclose={() => (ws.problem = null)} /></div>
       {/if}
@@ -341,7 +436,27 @@
   </footer>
 </div>
 
-{#if settings}<SettingsDialog {ws} onclose={() => (settings = false)} onrestart={restart} />{/if}
+{#if settings}
+  <SettingsDialog
+    {ws}
+    onclose={() => (settings = false)}
+    onrestart={restart}
+    onpriorities={() => {
+      settings = false;
+      priorities = true;
+    }}
+  />
+{/if}
+{#if priorities}
+  <PrioritiesDialog
+    book={ws.priorities}
+    onclose={() => (priorities = false)}
+    onsaved={() => {
+      priorities = false;
+      batch.updateOrder(); // this is what the doctor just asked for
+    }}
+  />
+{/if}
 <ReviewDialogs {ws} bind:finishing />
 
 <style>
@@ -370,7 +485,8 @@
   .soft {
     color: var(--soft);
   }
-  header [aria-pressed='true'] {
+  header [aria-pressed='true'],
+  header [aria-pressed='true']:hover:not(:disabled) {
     background: var(--accent);
     color: var(--on-accent);
   }
@@ -453,6 +569,10 @@
     margin: 10px 0 20px;
     color: var(--soft);
     font-size: 16px;
+  }
+  .choices {
+    display: flex;
+    gap: 8px;
   }
   .empty progress {
     max-width: 320px;

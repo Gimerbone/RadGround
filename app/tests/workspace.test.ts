@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ServiceError, type CxrClient } from '../src/lib/client';
-import type { DetectorOutput, Review, ReviewInput, Study } from '../src/lib/contracts';
+import { ServiceError, type ServiceClient } from '../src/lib/client';
+import type { DetectorOutput, Priorities, Review, ReviewInput, Study } from '../src/lib/contracts';
 import { StartError, type Desktop } from '../src/lib/desktop';
 import type { Box } from '../src/lib/geometry';
 import { Workspace } from '../src/lib/workspace.svelte';
@@ -32,7 +32,7 @@ function later<T>() {
 }
 const settle = () => new Promise((done) => setTimeout(done));
 
-async function setup(options: { detector?: string | null; client?: Partial<CxrClient>; desktop?: Partial<Desktop>; open?: boolean } = {}) {
+async function setup(options: { detector?: string | null; client?: Partial<ServiceClient>; desktop?: Partial<Desktop>; open?: boolean } = {}) {
   let revision = 0;
   const client = {
     health: vi.fn(async () => ({ status: 'ok' as const, models: { detector: options.detector ?? null, vlm: null } })),
@@ -40,9 +40,11 @@ async function setup(options: { detector?: string | null; client?: Partial<CxrCl
     render: vi.fn(async () => new Blob(['png'])),
     detect: vi.fn(async () => ai),
     analyze: vi.fn(async () => Promise.reject(new ServiceError('no_model'))),
+    priorities: vi.fn(async (): Promise<Priorities> => ({ revision: 0, saved_at: null, set_by: '', levels: {} })),
+    savePriorities: vi.fn(async () => Promise.reject(new ServiceError('server'))),
     ...options.client,
-    saveReview: vi.fn<CxrClient['saveReview']>(options.client?.saveReview ?? (async (_, input) => stored(input, ++revision))),
-  } satisfies CxrClient;
+    saveReview: vi.fn<ServiceClient['saveReview']>(options.client?.saveReview ?? (async (_, input) => stored(input, ++revision))),
+  } satisfies ServiceClient;
   const desktop = {
     connect: vi.fn(async () => ({ port: 5000, token: 't'.repeat(64) })),
     setUnsaved: vi.fn(async () => {}),
@@ -164,7 +166,7 @@ describe('automatic findings', () => {
 
   it('of a picture that was closed are dropped', async () => {
     const late = later<DetectorOutput>();
-    const detect = vi.fn<CxrClient['detect']>().mockReturnValueOnce(late.promise).mockResolvedValue({ ...ai, findings: [] });
+    const detect = vi.fn<ServiceClient['detect']>().mockReturnValueOnce(late.promise).mockResolvedValue({ ...ai, findings: [] });
     const { ws } = await setup({ detector: 'd1', client: { detect } });
     await ws.openFile(file('second.png'));
     await settle();
@@ -217,7 +219,7 @@ describe('editing', () => {
 describe('saving', () => {
   it('counts revisions, and work done meanwhile stays unsaved', async () => {
     const first = later<Review>();
-    const saveReview = vi.fn<CxrClient['saveReview']>();
+    const saveReview = vi.fn<ServiceClient['saveReview']>();
     saveReview.mockReturnValueOnce(first.promise).mockImplementation(async (_, input) => stored(input, 2));
     const { ws } = await setup({ client: { saveReview } });
     draw(ws);
@@ -281,7 +283,7 @@ describe('409', () => {
       { base_revision: 3, width: ai.width, height: ai.height, midline_px: ai.midline_px, status: 'final', reviewer: 'dr. B', note: 'B', findings: [], ai: null },
       4,
     );
-    const saveReview = vi.fn<CxrClient['saveReview']>();
+    const saveReview = vi.fn<ServiceClient['saveReview']>();
     saveReview.mockRejectedValueOnce(new ServiceError('conflict', '', undefined, theirs));
     saveReview.mockImplementation(async (_, input) => stored(input, input.base_revision + 1));
     const all = await setup({ client: { saveReview } });
@@ -356,10 +358,199 @@ describe('unsaved work', () => {
   });
 
   it('a file that cannot be read leaves the open picture alone', async () => {
-    const studyCall = vi.fn<CxrClient['study']>().mockResolvedValueOnce(study).mockRejectedValue(new ServiceError('not_an_image'));
+    const studyCall = vi.fn<ServiceClient['study']>().mockResolvedValueOnce(study).mockRejectedValue(new ServiceError('not_an_image'));
     const { ws } = await setup({ client: { study: studyCall } });
     await ws.openFile(file('broken.png'));
     expect(ws.problem?.message).toContain('bukan DICOM');
     expect(ws.current?.name).toBe('x.png');
+  });
+});
+
+describe('a list of pictures', () => {
+  const names = ['a.png', 'b.png', 'c.png'];
+  const idOf = (blob: Blob) => (blob as File).name.charAt(0).repeat(64);
+  const studyOf = (blob: Blob): Study => ({ ...study, study_id: idOf(blob) });
+  const sources = () => names.map((name) => ({ file: file(name), path: name }));
+  const saveReview: ServiceClient['saveReview'] = async (of, input) => ({ ...stored(input, input.base_revision + 1), study_id: of.study_id });
+
+  async function list(client: Partial<ServiceClient> = {}, detector: string | null = 'd1') {
+    const all = await setup({ open: false, detector, client: { study: vi.fn(async (blob: Blob) => studyOf(blob)), saveReview, ...client } });
+    await all.ws.connect();
+    await all.ws.openFiles(sources());
+    await settle();
+    return all;
+  }
+
+  it('several files are a list, one file is not', async () => {
+    const { ws } = await list();
+    expect(ws.current).toBeNull();
+    expect(ws.batch.cases.map((c) => c.state)).toEqual(['done', 'done', 'done']);
+    const single = await setup();
+    await single.ws.openFiles([{ file: file(), path: 'x.png' }]);
+    expect(single.ws.batch.active).toBe(false);
+    expect(single.ws.current?.name).toBe('x.png');
+  });
+
+  it('starts when the service does', async () => {
+    const { ws } = await setup({ open: false, detector: 'd1', client: { study: async (blob) => studyOf(blob) } });
+    await ws.openFiles(sources());
+    expect(ws.batch).toMatchObject({ blocked: true, run: 'running' });
+    await ws.connect();
+    await settle();
+    expect(ws.batch.run).toBe('done');
+    expect(ws.priorities.state).toBe('ready');
+  });
+
+  it('nothing that can be an X-ray is said, not ignored', async () => {
+    const { ws } = await setup();
+    await ws.openFiles([{ file: file('a.txt'), path: 'a.txt' }, { file: file('b.txt'), path: 'b.txt' }]);
+    expect(ws.problem?.message).toContain('Tidak ada foto');
+    expect(ws.current?.name).toBe('x.png');
+  });
+
+  it('an opened case uses the result that is already there', async () => {
+    const { ws, client } = await list();
+    expect(client.detect).toHaveBeenCalledTimes(3);
+    await ws.openCase(2);
+    await settle();
+    expect(ws.batch.open).toBe(2);
+    expect(ws.edits.findings).toHaveLength(3);
+    expect(ws.dirty).toBe(false);
+    expect(client.detect).toHaveBeenCalledTimes(3);
+  });
+
+  it('an opened case goes before the rest', async () => {
+    const first = later<DetectorOutput>();
+    const seen: string[] = [];
+    const detect = vi.fn<ServiceClient['detect']>(async (blob) => {
+      seen.push((blob as File).name);
+      return seen.length === 1 ? first.promise : ai;
+    });
+    const { ws } = await list({ detect });
+    expect(seen).toEqual(['a.png']);
+    await ws.openCase(3);
+    first.resolve(ai);
+    await settle();
+    expect(seen).toEqual(['a.png', 'c.png', 'b.png']);
+    expect(ws.batch.run).toBe('done');
+  });
+
+  it('a case that is being checked is waited for, not checked twice', async () => {
+    const first = later<DetectorOutput>();
+    const detect = vi.fn<ServiceClient['detect']>().mockReturnValueOnce(first.promise).mockResolvedValue({ ...ai, findings: [] });
+    const { ws } = await list({ detect });
+    await ws.openCase(1);
+    expect(ws.detect).toBe('running');
+    first.resolve(ai);
+    await settle();
+    expect(ws.edits.findings).toHaveLength(3);
+    expect(detect).toHaveBeenCalledTimes(3);
+  });
+
+  it('a late result never lands on the next picture', async () => {
+    const slow = later<DetectorOutput>();
+    const detect = vi.fn<ServiceClient['detect']>().mockReturnValueOnce(slow.promise).mockResolvedValue({ ...ai, findings: [] });
+    const { ws } = await list({ detect });
+    ws.batch.stop();
+    await ws.openCase(2);
+    await settle();
+    await ws.openCase(3);
+    await settle();
+    slow.resolve(ai);
+    await settle();
+    expect(ws.batch.open).toBe(3);
+    expect(ws.edits.findings).toHaveLength(0);
+  });
+
+  it('asks before it leaves unsaved work, also for the next case and for a new list', async () => {
+    const { ws } = await list({}, null);
+    await ws.openCase(1);
+    draw(ws);
+    for (const leave of [() => ws.openCase(ws.batch.neighbour(1)), () => ws.openFiles(sources())]) {
+      const leaving = leave();
+      await settle();
+      ws.leaving!('stay');
+      await leaving;
+      expect(ws.batch.open).toBe(1);
+      expect(ws.edits.findings).toHaveLength(1);
+    }
+  });
+
+  it("a saved review shows in the row, and the case keeps its place", async () => {
+    const { ws } = await list();
+    await ws.openCase(1);
+    await settle();
+    const { layout } = ws.batch;
+    ws.remove('D1');
+    ws.remove('D2');
+    ws.reviewer = 'dr. A';
+    await ws.save('final');
+    expect(ws.batch.find(1)!.review).toEqual({ status: 'final', labels: [ws.edits.findings[0]!.label] });
+    expect(ws.batch.layout).toBe(layout);
+    expect(ws.batch.stale).toBe(false);
+    expect(ws.batch.nextUnreviewed).toBe(2);
+  });
+
+  it('a file that cannot be read never leaves the old picture next to the new number', async () => {
+    const reading = vi.fn<ServiceClient['study']>(async (blob) =>
+      (blob as File).name === 'b.png' ? Promise.reject(new ServiceError('not_an_image')) : studyOf(blob),
+    );
+    const { ws } = await list({ study: reading });
+    await ws.openCase(1);
+    await ws.openCase(2);
+    expect(ws.current).toBeNull();
+    expect(ws.batch.open).toBe(2);
+    expect(ws.batch.find(2)).toMatchObject({ state: 'failed', retry: false });
+    await ws.openCase(ws.batch.neighbour(1)); // the first order put the broken file on top
+    expect(ws.current?.name).toBe('a.png');
+  });
+
+  it('a dead service is not the fault of the file', async () => {
+    const reading = vi.fn<ServiceClient['study']>(async (blob) => studyOf(blob));
+    const health = vi.fn<ServiceClient['health']>(async () => ({ status: 'ok', models: { detector: 'd1', vlm: null } }));
+    const { ws } = await list({ study: reading, health });
+    await ws.openCase(1);
+    reading.mockRejectedValue(new ServiceError('unreachable'));
+    health.mockRejectedValue(new ServiceError('unreachable'));
+    await ws.openCase(2);
+    expect(ws.problem?.restart).toBe(true);
+    expect(ws.batch.open).toBe(1);
+    expect(ws.batch.find(2)!.state).toBe('done');
+  });
+
+  it('a case that is picked while the service starts is opened when it is ready', async () => {
+    const { ws } = await setup({ open: false, detector: 'd1', client: { study: async (blob) => studyOf(blob) } });
+    await ws.openFiles(sources());
+    await ws.openCase(3);
+    expect(ws).toMatchObject({ queued: 3, problem: null });
+    await ws.connect();
+    await settle();
+    expect(ws.batch.open).toBe(3);
+    expect(ws.queued).toBeNull();
+  });
+
+  it('going back to the open case cancels the one that is being opened', async () => {
+    const slow = later<Study>();
+    const { ws, client } = await list();
+    await ws.openCase(1);
+    vi.mocked(client.study).mockReturnValueOnce(slow.promise);
+    const opening = ws.openCase(2);
+    await settle();
+    expect(ws.openingCase).toBe(2);
+    await ws.openCase(1);
+    expect(ws).toMatchObject({ openingCase: null, opening: false });
+    slow.resolve(studyOf(file('b.png')));
+    await opening;
+    expect(ws.batch.open).toBe(1);
+    expect(ws.current?.name).toBe('a.png');
+  });
+
+  it('a single picture leaves the list alone', async () => {
+    const { ws } = await list();
+    await ws.openCase(1);
+    await ws.openFile(file('x.png'));
+    await settle();
+    expect(ws.batch.open).toBeNull();
+    expect(ws.batch.cases).toHaveLength(3);
   });
 });

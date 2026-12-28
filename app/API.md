@@ -77,7 +77,8 @@ Reads one file. Fast, no model.
 
 ## POST /detect
 
-`image` -> `DetectorOutput` (contract A), with the same size and `midline_px` as `/study`; the app refuses anything else. 503 `no_model` until the detector is trained.
+`image` -> `DetectorOutput` (contract A), with the same size and `midline_px` as `/study`; the app refuses anything else. `detector` holds the version that found this and stays
+in every saved review. 503 `no_model` until the detector is trained.
 
 ## POST /analyze
 

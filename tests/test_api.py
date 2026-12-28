@@ -184,9 +184,15 @@ def test_models(tmp_path):
     answerer = service.Answerer("uji", lambda _s, _d, _q, n: answers[n])
     c = client(tmp_path, detector=fake_detector(), answerer=answerer)
     assert c.get("/health").json()["models"] == {"detector": "uji", "vlm": "uji"}
-    assert post(c, "/detect", picture()).json()["findings"][0]["side"] == "kanan"
+    got = post(c, "/detect", picture()).json()
+    assert got["findings"][0]["side"] == "kanan" and got["detector"] == "uji"
     r = post(c, "/analyze", picture(), question="Apakah ada efusi pleura?").json()
-    assert r["vlm"] == good and r["checked"]["state"] == "ok" and r["checked"]["flag"] is None
+    assert (
+        r["detector"]["detector"] == "uji"
+        and r["vlm"] == good
+        and r["checked"]["state"] == "ok"
+        and r["checked"]["flag"] is None
+    )
     for question in ("", "   ", "x" * 501):
         assert post(c, "/analyze", picture(), question=question).status_code == 422
     answers[1] = "rusak"

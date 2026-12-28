@@ -23,6 +23,8 @@ exec(source, service)
 if os.environ.get("E2E_MODELS"):
     import json
 
+    invented = json.loads(Path(os.environ["E2E_FOUND"]).read_text())
+
     from cxr.api.app import Answerer, Detector, create_app
     from cxr.contracts import build_detector_output
 
@@ -34,11 +36,17 @@ if os.environ.get("E2E_MODELS"):
     ]
 
     def detect(study):
+        if known := invented.get(study.study_id):
+            time.sleep(known["seconds"])
+            return output(study, known["findings"])
         if (study.width, study.height) != (2000, 2400):
             raise ValueError("only for the synthetic pictures")
         time.sleep(1.5)
+        return output(study, FOUND)
+
+    def output(study, findings):
         w, h = study.width, study.height
-        found = [(n, s, (a * w, b * h, c * w, d * h)) for n, s, (a, b, c, d) in FOUND]
+        found = [(n, s, (a * w, b * h, c * w, d * h)) for n, s, (a, b, c, d) in findings]
         return build_detector_output(study.study_id, w, h, found, study.midline_px)
 
     def generate(study, found, question, attempt):

@@ -8,8 +8,9 @@
     ws: Workspace;
     onclose: () => void;
     onrestart: () => void;
+    onpriorities: () => void;
   }
-  let { ws, onclose, onrestart }: Props = $props();
+  let { ws, onclose, onrestart, onpriorities }: Props = $props();
 
   let address = $state('http://127.0.0.1:');
   let token = $state('');
@@ -40,6 +41,12 @@
         <dd>{ws.models.vlm ?? 'belum tersedia'}</dd>
       </dl>
       <button type="button" disabled={ws.service.kind === 'starting'} onclick={onrestart}>Jalankan ulang layanan</button>
+    </section>
+
+    <section>
+      <h3>Urutan daftar foto</h3>
+      <p>Foto diurutkan menurut prioritas temuan yang diatur dokter, lalu skor AI.</p>
+      <button type="button" disabled={ws.service.kind !== 'ready'} onclick={onpriorities}>Atur prioritas</button>
     </section>
 
     <section>

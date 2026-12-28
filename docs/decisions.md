@@ -32,6 +32,8 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 25 | A batch is ordered by what the detector finds and how sure it is. A doctor can mark findings as high, medium or low priority in the app; nothing is marked in advance | The data has no severity labels. Any preset would be invented medical advice |
 | 26 | Confidence shown in the app = share of such boxes that were right on `vqa_val`: one curve for all findings plus a held-back shift per finding | Calibrating each finding alone is impossible: five validation images show a pneumothorax. The numbers reported for it come from images left out of the fit |
 | 27 | Starting rule for the threshold: the lowest one with at most 0.5 false boxes per image and a box on at most 20% of normal images, on `vqa_val` (`cxr.detector.release`) | One false box per image, as in the handoff's metric, would mark most normal X-rays and make a ranked batch useless. To be confirmed when real validation results exist |
+| 28 | In a batch, a case is placed by its most urgent finding and that finding's own score. Files that cannot be read or are not frontal chest X-rays stand on top as "perlu dicek manual" | Otherwise a sure but harmless finding would lift a case with a doubtful urgent one above a case where the urgent finding is sure |
+| 29 | Every saved review records the detector version | Later nobody could tell which version the doctor corrected |
 
 ## Owner's answers
 

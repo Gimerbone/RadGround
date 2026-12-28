@@ -32,17 +32,22 @@ export const FITS: Record<Filter, (c: Case) => boolean> = {
   check: (c) => needsCheck(c) && !isFinal(c),
 };
 
-export const topScore = (c: Case): number | null => (c.ai?.findings.length ? Math.max(...c.ai.findings.map((f) => f.score)) : null);
-
 /** A finding without a level stands between medium and low, so forgetting one does not bury it. */
 const LEVEL_RANK = { high: 3, medium: 2, low: 0 } as const;
 const NO_LEVEL_RANK = 1;
 const rankOf = (level: Level | undefined) => (level ? LEVEL_RANK[level] : NO_LEVEL_RANK);
 
-/** The level that decides the place of this case, if the doctor gave one. */
-export function topLevel(c: Case, levels: Levels): Level | undefined {
-  const all = (c.ai?.findings ?? []).map((f) => levels[f.label]);
-  return all.reduce((best, level) => (rankOf(level) > rankOf(best) ? level : best), all[0]);
+/** By level, then by score. The first one decides the place of the case. */
+const byUrgency = (c: Case, levels: Levels) =>
+  [...(c.ai?.findings ?? [])].sort((a, b) => rankOf(levels[b.label]) - rankOf(levels[a.label]) || b.score - a.score);
+
+/**
+ * The most urgent finding, with its own score. A higher score of something less urgent must not
+ * lift a case above one where the urgent finding is surer.
+ */
+export function leadOf(c: Case, levels: Levels): { label: Label; score: number; level: Level | undefined } | null {
+  const lead = byUrgency(c, levels)[0];
+  return lead ? { label: lead.label, score: lead.score, level: levels[lead.label] } : null;
 }
 
 /** Needs a check; the AI found something; not checked by the AI; the AI found nothing. */
@@ -53,16 +58,13 @@ const groupOf = (c: Case) => (needsCheck(c) ? 0 : c.ai === null ? 2 : c.ai.findi
  * review, so a case does not move because it was saved.
  */
 export function rank(cases: readonly Case[], levels: Levels): number[] {
-  const keys = cases.map((c) => ({
-    number: c.number,
-    key: [
-      groupOf(c),
-      c.state === 'failed' ? 0 : 1,
-      c.ai?.findings.length ? -rankOf(topLevel(c, levels)) : 0,
-      -(topScore(c) ?? 0),
-      c.number,
-    ],
-  }));
+  const keys = cases.map((c) => {
+    const lead = leadOf(c, levels);
+    return {
+      number: c.number,
+      key: [groupOf(c), c.state === 'failed' ? 0 : 1, lead ? -rankOf(lead.level) : 0, -(lead?.score ?? 0), c.number],
+    };
+  });
   return keys.sort((a, b) => a.key.reduce((sum, value, i) => sum || value - b.key[i]!, 0)).map((k) => k.number);
 }
 
@@ -80,15 +82,15 @@ export function arrange(cases: readonly Case[], levels: Levels, shown: Layout, o
     order.splice(order.indexOf(open!), 1);
     order.splice(at, 0, open!);
   }
-  const checks = new Set(cases.filter(needsCheck).map((c) => c.number));
-  // The open case may stand between two groups. It then belongs to the one around it.
-  return { order, checks: 1 + order.findLastIndex((n) => checks.has(n) && (n !== open || at <= checks.size)) };
+  const checks = cases.filter(needsCheck).map((c) => c.number);
+  if (at < 0) return { order, checks: checks.length };
+  // The open case may now stand in another group. It counts with the rows around it.
+  const others = checks.filter((n) => n !== open).length;
+  const inside = at < others || (at === others && checks.includes(open!));
+  return { order, checks: others + (inside ? 1 : 0) };
 }
 
 export const sameLayout = (a: Layout, b: Layout): boolean => a.checks === b.checks && a.order.every((n, i) => n === b.order[i]);
 
-/** Each finding name once, the highest score first. */
-export function topLabels(c: Case): Label[] {
-  const byScore = [...(c.ai?.findings ?? [])].sort((a, b) => b.score - a.score);
-  return [...new Set(byScore.map((f) => f.label))];
-}
+/** Each finding name once, the most urgent first. Its score is the one shown in the row. */
+export const topLabels = (c: Case, levels: Levels): Label[] => [...new Set(byUrgency(c, levels).map((f) => f.label))];

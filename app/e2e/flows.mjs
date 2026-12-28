@@ -1,11 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { cpSync, readFileSync, renameSync } from 'node:fs';
 
 /** One object per story. Each starts its own service and page, and stops them. */
+
+const ONE = 'input[type=file]:not(.folder)';
+const FOLDER = 'input.folder';
 
 const settled = (page) => page.waitForTimeout(80);
 
 const load = async (page, file) => {
-  await page.setInputFiles('input[type=file]', file);
+  await page.setInputFiles(ONE, file);
   await page.waitForSelector('.frame img');
 };
 
@@ -51,6 +54,45 @@ const place = async (page, share) => {
 const row = (page, name) => page.locator('.row', { hasText: name });
 const status = (page) => page.locator('.bar [role=status]').innerText();
 
+// ---- the list of pictures ----
+
+// Read with textContent: rows out of sight are not rendered, so innerText leaves them out.
+const list = (page) => page.locator('.cases');
+const listed = (page) => page.locator('[data-case]').evaluateAll((rows) => rows.map((r) => Number(r.dataset.case)));
+const caseRow = (page, number) => page.locator(`[data-case="${number}"]`);
+const openNumber = async (page) => Number(await page.locator('[aria-current=true]').getAttribute('data-case'));
+const screened = async (page, timeout = 60000) => {
+  await list(page).waitFor();
+  await page.waitForSelector('.cases progress', { state: 'detached', timeout });
+};
+const sameList = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** Opened: the header, the row and the picture agree. */
+const caseOpen = (page, number) =>
+  page.waitForFunction(
+    (n) => document.querySelector('header p')?.innerText.startsWith(`Foto ${n} dari`) && document.querySelector('.frame img')?.complete,
+    number,
+  );
+
+/**
+ * What the order must be, worked out here again from the invented findings: file 7 is broken and
+ * 23 is a side view, then by level and the score of the findings with that level, and at the end
+ * those without a finding.
+ */
+function expected(found, levels = {}) {
+  const rank = { high: 3, medium: 2, low: 0 };
+  const cases = found
+    .filter(({ name }) => name.startsWith('rahasia'))
+    .map(({ name, findings }) => {
+      const level = Math.max(-1, ...findings.map(([label]) => rank[levels[label]] ?? 1));
+      const urgent = findings.filter(([label]) => (rank[levels[label]] ?? 1) === level);
+      return { number: Number(name.match(/\d+/)[0]), level, score: Math.max(0, ...urgent.map(([, score]) => score)) };
+    })
+    .filter(({ number }) => number !== 23);
+  cases.sort((a, b) => b.level - a.level || b.score - a.score || a.number - b.number);
+  return [7, 23, ...cases.map((c) => c.number)];
+}
+
 export const flows = {
   async 'manual review without a model'({ open, file, check, shot, reviews }) {
     const { page, stop } = await open();
@@ -60,7 +102,7 @@ export const flows = {
     await page.waitForSelector('text=Buka foto rontgen dada');
     await shot(page, '01-empty');
 
-    await page.setInputFiles('input[type=file]', file('rusak.png'));
+    await page.setInputFiles(ONE, file('rusak.png'));
     await page.waitForSelector('.over .problem');
     check('a broken file is explained', (await page.innerText('.over')).includes('bukan'));
     await load(page, file('rahasia_uji.dcm'));
@@ -191,10 +233,10 @@ export const flows = {
     await page.keyboard.press('Control+s');
     await page.waitForSelector('text=Draf tersimpan');
     check('one file', reviews().length === 1, String(reviews()));
-    await page.setInputFiles('input[type=file]', file('sintetis.png'));
+    await page.setInputFiles(ONE, file('sintetis.png'));
     await page.waitForSelector('text=PNG, 2000 x 2400');
     check('another file starts empty', (await page.locator('.row').count()) === 0);
-    await page.setInputFiles('input[type=file]', file('rahasia_uji.dcm'));
+    await page.setInputFiles(ONE, file('rahasia_uji.dcm'));
     await page.waitForSelector('text=DICOM, 2000 x 2400');
     check('the review is there again', (await page.locator('.row').count()) === 2);
     check('with its note', (await row(page, 'Nodule/Mass').innerText()).includes('Batas tegas.'));
@@ -202,7 +244,7 @@ export const flows = {
     await row(page, 'Nodule/Mass').click();
     await page.keyboard.press('Delete');
     check('Delete removes', (await page.locator('.row').count()) === 1);
-    await page.setInputFiles('input[type=file]', file('sintetis.png'));
+    await page.setInputFiles(ONE, file('sintetis.png'));
     await page.waitForSelector('text=Simpan perubahan dulu?');
     await shot(page, '09-unsaved');
     await page.getByRole('button', { name: 'Batal', exact: true }).click();
@@ -403,6 +445,312 @@ export const flows = {
       );
       check(`${name}: every control is on screen`, cut.length === 0, cut.join(', '));
       await shot(page, `18-${size.width}x${size.height}`);
+      await stop();
+    }
+  },
+
+  async 'a folder of patients'({ open, inApp, clickClose, file, found, check, shot, reviews }) {
+    const { page, app, ended } = await open({ E2E_MODELS: '1' });
+    const errors = [];
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.setInputFiles(FOLDER, file('pasien'));
+    await list(page).waitFor();
+    const panel = () => list(page).textContent();
+    check('40 pictures, two other files skipped', /40 foto/.test(await panel()) && /2 berkas lain/.test(await panel()), await panel());
+    check('in file order', sameList(await listed(page), Array.from({ length: 40 }, (_, i) => i + 1)));
+
+    // The doctor's picture goes first, and nothing moves meanwhile.
+    await page.getByRole('button', { name: 'Buka foto teratas' }).waitFor();
+    await caseRow(page, 34).click();
+    await caseOpen(page, 34);
+    await page.waitForFunction(() => document.querySelector('.panel .row'));
+    check('a case opens before its turn', (await caseRow(page, 25).textContent()).includes('Menunggu'), await caseRow(page, 25).textContent());
+    await shot(page, '40-screening');
+    await page.getByRole('button', { name: 'Jeda pemeriksaan' }).click();
+    await page.waitForTimeout(700);
+    const paused = await list(page).locator('[role=status]').innerText();
+    await page.waitForTimeout(700);
+    check('paused', paused.startsWith('Dijeda') && paused === (await list(page).locator('[role=status]').innerText()), paused);
+    await page.getByRole('button', { name: 'Lanjutkan pemeriksaan' }).click();
+    await screened(page);
+    check('the order waits for the doctor', (await listed(page))[0] === 1);
+    check('and says so', (await panel()).includes('Masih urutan berkas'));
+    check('no patient on the screen', !/rahasia|uji-/i.test((await page.title()) + (await page.evaluate(() => document.body.textContent))));
+
+    // Order. The open case stays where it is.
+    const update = page.getByRole('button', { name: 'Perbarui urutan' });
+    await update.click();
+    const pinned = expected(found()).filter((n) => n !== 34);
+    pinned.splice(33, 0, 34);
+    check('ordered by score, the open case stays', sameList(await listed(page), pinned), JSON.stringify(await listed(page)));
+    check('nothing left to update', await update.isDisabled());
+    await caseRow(page, 7).click();
+    await page.waitForSelector('text=Foto 7 perlu dicek manual');
+    check('a broken file is explained', (await page.innerText('.film')).includes('bukan'));
+    check('and its number is the open one', (await openNumber(page)) === 7);
+    await update.click();
+    check('ordered by score', sameList(await listed(page), expected(found())), JSON.stringify(await listed(page)));
+    await shot(page, '41-broken');
+    const side = await caseRow(page, 23).textContent();
+    check('a side view stands on top with its AI findings', /AI 0,/.test(side) && side.includes('bukan tampak depan'), side);
+    check('nothing found is not called normal', /AI tidak menemukan kelainan/.test(await panel()) && !/normal/i.test(await panel()));
+
+    // Keyboard, and the unsaved-work guard.
+    await page.keyboard.press('PageDown');
+    await caseOpen(page, 23);
+    await page.keyboard.press('PageDown');
+    await page.keyboard.press('PageDown');
+    const second = expected(found())[3];
+    await caseOpen(page, second);
+    check('Page Down twice goes two further', true);
+    await page.keyboard.press('PageUp');
+    const first = expected(found())[2];
+    await caseOpen(page, first);
+    await page.keyboard.press('l');
+    check('L hides the list', (await list(page).count()) === 0);
+    await page.keyboard.press('PageDown');
+    await caseOpen(page, second);
+    await page.keyboard.press('PageUp');
+    await caseOpen(page, first);
+    await page.keyboard.press('l');
+    await page.locator('.panel .row').first().click();
+    await page.keyboard.press('Delete');
+    await page.locator('.film').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('PageDown');
+    await page.waitForSelector('text=Simpan perubahan dulu?');
+    await page.getByRole('button', { name: 'Batal', exact: true }).click();
+    check('unsaved work keeps the case', (await openNumber(page)) === first);
+
+    // Finish it and go on.
+    const order = await listed(page);
+    await page.getByRole('button', { name: 'Selesai ditinjau' }).click();
+    await page.getByLabel('Nama peninjau').fill('dr. Contoh');
+    await page.locator('dialog .primary').click();
+    const next = page.getByRole('button', { name: `Lanjut ke foto ${second}` });
+    await next.waitFor();
+    check('the doctor replaces the AI in the row', /Selesai, oleh dokter/.test(await caseRow(page, first).textContent()), await caseRow(page, first).textContent());
+    check('the case does not move', sameList(order, await listed(page)) && (await update.isDisabled()));
+    await shot(page, '42-finished');
+    await next.click();
+    await caseOpen(page, second);
+    check('one review', reviews().length === 1, String(reviews()));
+    const filter = (name) => list(page).getByRole('button', { name: new RegExp(`^${name}`) });
+    await filter('Selesai').click();
+    check('filter: finished, and the open one', sameList(await listed(page), [first, second]), JSON.stringify(await listed(page)));
+    await filter('Perlu dicek').click();
+    check('filter: needs a check', sameList(await listed(page), [7, 23, second]));
+    await filter('Belum ditinjau').click();
+    check('filter: not reviewed', !(await listed(page)).includes(first) && (await listed(page)).length === 39);
+    await filter('Semua').click();
+
+    // Names only when asked.
+    await page.getByRole('button', { name: 'Tampilkan nama berkas' }).click();
+    check('file names can be shown', (await caseRow(page, 34).textContent()).includes('rahasia_34.png'));
+    await shot(page, '43-names');
+    await page.getByRole('button', { name: 'Tampilkan nama berkas' }).click();
+
+    // The same folder again: the list is new, the review is not.
+    await page.setInputFiles(FOLDER, file('pasien'));
+    await page.waitForSelector('text=40 foto siap ditinjau');
+    await page.waitForFunction((n) => document.querySelector(`[data-case="${n}"]`).textContent.includes('Selesai'), first);
+    check('a finished case is still finished', true);
+    check('no errors in the console', errors.filter((e) => !/415/.test(e)).length === 0, errors.join('\n'));
+
+    if (inApp) {
+      check('still screening', (await page.locator('.cases progress').count()) === 1);
+      clickClose(app);
+      await ended;
+      check('closing while it screens asks nothing', app.exitCode === 0, String(app.exitCode));
+    }
+  },
+
+  async 'priorities of the doctor'({ open, file, found, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    await page.setInputFiles(FOLDER, file('pasien'));
+    await screened(page);
+    check('the first order comes by itself', sameList(await listed(page), expected(found())), JSON.stringify(await listed(page)));
+    check('the list says that nothing is set', (await list(page).textContent()).includes('Prioritas belum diatur dokter'));
+    await page.getByRole('button', { name: 'Atur prioritas' }).click();
+    const dialog = page.locator('dialog');
+    const choose = (label, level) => dialog.getByRole('group', { name: label, exact: true }).getByText(level, { exact: true }).click();
+    await dialog.getByRole('group').first().waitFor();
+    const chosen = () => dialog.locator('label.on').allInnerTexts();
+    check('nothing is preset', sameList(await chosen(), Array(14).fill('Belum diatur')), String(await chosen()));
+    await choose('Pneumothorax', 'Tinggi');
+    await choose('Calcification', 'Rendah');
+    await choose('ILD', 'Sedang');
+    check('a name is needed', await dialog.locator('.primary').isDisabled());
+    await dialog.getByLabel('Nama dokter yang menentukan').fill('dr. Contoh');
+    await shot(page, '44-priorities');
+
+    // Another window is faster.
+    const other = await open({ E2E_MODELS: '1' });
+    await other.page.getByRole('button', { name: 'Pengaturan' }).click();
+    await other.page.getByRole('button', { name: 'Atur prioritas' }).click();
+    await other.page.getByRole('group', { name: 'ILD', exact: true }).getByText('Tinggi', { exact: true }).click();
+    await other.page.getByLabel('Nama dokter yang menentukan').fill('dr. Lain');
+    await other.page.getByRole('button', { name: 'Simpan prioritas' }).click();
+    await other.page.locator('dialog').waitFor({ state: 'detached' });
+    await other.stop();
+
+    await dialog.locator('.primary').click();
+    await page.waitForSelector('text=dr. Lain baru saja menyimpan prioritas lain');
+    await shot(page, '45-priorities-conflict');
+    await page.getByRole('button', { name: 'Pakai pilihan saya' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    const levels = { Pneumothorax: 'high', Calcification: 'low', ILD: 'medium' };
+    check('ordered by level, then score', sameList(await listed(page), expected(found(), levels)), JSON.stringify(await listed(page)));
+    check('the list says who set them', (await list(page).textContent()).includes('dr. Contoh'));
+    await page.keyboard.press('PageDown');
+    await page.waitForSelector('text=Foto 7 perlu dicek manual');
+    await page.keyboard.press('PageDown');
+    await page.keyboard.press('PageDown');
+    await caseOpen(page, expected(found(), levels)[2]);
+    await page.locator('.panel .row').first().waitFor();
+    await shot(page, '46-ordered');
+    await stop();
+  },
+
+  async 'a list without a detector'({ open, file, check, shot }) {
+    const { page, stop } = await open();
+    await page.setInputFiles(ONE, [3, 2, 1].map((n) => file(`pasien/rahasia_0${n}.png`)));
+    await screened(page);
+    check('file order', sameList(await listed(page), [1, 2, 3]));
+    const text = await list(page).textContent();
+    check('says once why', text.split('Deteksi otomatis belum tersedia').length === 2, text);
+    check('nothing to update', await page.getByRole('button', { name: 'Perbarui urutan' }).isDisabled());
+    await page.getByRole('button', { name: 'Buka foto teratas' }).click();
+    await caseOpen(page, 1);
+    await shot(page, '47-no-detector');
+    await stop();
+  },
+
+  async 'several files dropped, and one that moves away'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    const pictures = [1, 2].map((n) => readFileSync(file(`pasien/rahasia_0${n}.png`)).toString('base64'));
+    const dropped = await page.evaluateHandle((texts) => {
+      const data = new DataTransfer();
+      const add = (part, name) => data.items.add(new File([part], name));
+      texts.forEach((text, i) => add(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)), `jatuh-${i}.png`));
+      add('catatan', 'catatan.txt');
+      return data;
+    }, pictures);
+    await page.dispatchEvent('.film', 'drop', { dataTransfer: dropped });
+    await screened(page);
+    const text = () => list(page).textContent();
+    check('two pictures, one other file', sameList(await listed(page), [1, 2]) && (await text()).includes('1 berkas lain'), await text());
+
+    cpSync(file('pasien/sub'), file('pindah'), { recursive: true });
+    await page.setInputFiles(FOLDER, file('pindah'));
+    await page.waitForSelector('text=10 foto');
+    renameSync(file('pindah/rahasia_40.png'), file('disembunyikan.png'));
+    await screened(page);
+    const last = await caseRow(page, 10).textContent();
+    check('a file that is gone is explained, and the service is not blamed', last.includes('dipindahkan'), last);
+    await shot(page, '51-moved');
+    renameSync(file('disembunyikan.png'), file('pindah/rahasia_40.png'));
+    await page.getByRole('button', { name: 'Coba lagi 1 yang gagal' }).click();
+    await page.waitForFunction(() => document.querySelector('[data-case="10"]').textContent.match(/AI 0,|AI tidak/));
+    check('and can be tried again', true);
+    await stop();
+  },
+
+  async 'the service dies while it screens'({ open, inApp, servicesLeft, file, check, shot, killServices }) {
+    if (!inApp) return;
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    await page.setInputFiles(FOLDER, file('pasien'));
+    await caseRow(page, 5).getByText(/AI 0,|Diperiksa AI/).waitFor();
+    killServices();
+    await page.waitForSelector('text=Menunggu layanan');
+    await shot(page, '48-service-died');
+    await screened(page);
+    check('it was started again', servicesLeft().length > 0);
+    const text = await list(page).textContent();
+    check('and the list was finished', !/Menunggu/.test(text) && !/yang gagal/.test(text), text);
+    await stop();
+  },
+
+  async '500 pictures'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    await page.evaluate(() => {
+      window.gaps = [];
+      let last = performance.now();
+      const frame = (now) => (window.gaps.push(now - last), (last = now), requestAnimationFrame(frame));
+      requestAnimationFrame(frame);
+    });
+    const gaps = async () => {
+      const all = await page.evaluate(() => window.gaps.splice(0));
+      all.sort((a, b) => a - b);
+      return { worst: Math.round(all.at(-1)), typical: Math.round(all[all.length >> 1]), slow: all.filter((g) => g > 100).length, frames: all.length };
+    };
+    await page.setInputFiles(FOLDER, file('banyak'));
+    await caseRow(page, 500).waitFor({ state: 'attached' });
+    console.log('      the list appears', await gaps());
+    const time = async (name, work) => {
+      const start = Date.now();
+      await work();
+      console.log(`      ${name}: ${Date.now() - start} ms`, await gaps());
+      return Date.now() - start;
+    };
+    await page.waitForTimeout(3000);
+    const calm = await gaps();
+    check('smooth while it screens', calm.worst < 150, JSON.stringify(calm));
+    console.log('      3 s of screening', calm);
+    const opening = await time('open case 400', async () => {
+      await caseRow(page, 400).click();
+      await caseOpen(page, 400);
+      await page.waitForFunction(() => document.querySelector('[data-case="400"]').textContent.match(/AI 0,|Diperiksa AI/));
+    });
+    check('a case opens quickly', opening < 2000, `${opening} ms`);
+    await time('ten times Page Down', async () => {
+      for (let i = 401; i <= 410; i++) {
+        await page.keyboard.press('PageDown');
+        await caseOpen(page, i);
+      }
+    });
+    await page.locator('.cases ul').evaluate((ul) => (ul.scrollTop = 0));
+    await time('scroll', async () => {
+      await page.locator('.cases ul').hover();
+      for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 700);
+    });
+    const start = Date.now();
+    await screened(page, 180000);
+    console.log(`      the rest: ${Math.round((Date.now() - start) / 1000)} s`, await gaps());
+    await time('update the order', async () => page.getByRole('button', { name: 'Perbarui urutan' }).click());
+    check('all 500 done', (await list(page).textContent()).includes('Menunggu') === false);
+    const heap = await page.evaluate(() => performance.memory.usedJSHeapSize);
+    console.log(`      heap ${Math.round(heap / 2 ** 20)} MB`);
+    await shot(page, '49-many');
+    await stop();
+  },
+
+  async 'the list at other sizes'({ open, inApp, file, check, shot }) {
+    if (inApp) return;
+    for (const [name, size, scale] of [
+      ['1920x1080 at 100%', { width: 1920, height: 1010 }, 1],
+      ['1920x1080 at 150%', { width: 1280, height: 650 }, 1.5],
+      ['1280x720 at 125%', { width: 1024, height: 560 }, 1.25],
+    ]) {
+      const { page, stop } = await open({ E2E_MODELS: '1' }, size, scale);
+      await page.setInputFiles(FOLDER, file('pasien'));
+      await screened(page);
+      await caseRow(page, 23).click();
+      await caseOpen(page, 23);
+      await page.locator('.panel .row').first().click();
+      await settled(page);
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll('header button, header p, .cases header *, .screening *, .filters button, .order button, .bar button')]
+          .filter((n) => {
+            const r = n.getBoundingClientRect();
+            return r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5 || n.scrollWidth > n.clientWidth + 1;
+          })
+          .map((n) => n.textContent.trim() || n.ariaLabel),
+      );
+      check(`${name}: every control is on screen`, cut.length === 0, cut.join(', '));
+      const rows = await page.locator('.cases ul').evaluate((ul) => ul.clientHeight / 52);
+      check(`${name}: some rows are visible`, rows >= 3, String(rows));
+      await shot(page, `50-list-${size.width}x${size.height}`);
       await stop();
     }
   },

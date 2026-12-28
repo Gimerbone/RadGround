@@ -51,16 +51,17 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
 - **Waits for the detector:** automatic findings. **Waits for MedGemma:** questions and answers.
-- **Batch review:** the service can store which findings a doctor calls urgent. The case list itself is started on branch `batch-review`, see `continue.md`.
+- **Batch review works:** a folder or several files become a list. The AI checks them in the background, and the list is ordered by the priorities a doctor set, then by score. Nothing is preset. Checked with 40 synthetic patients and with 500 small pictures.
+- **Ready for the detector:** after training, `cxr.detector.release` calibrates it and the app uses it. With untrained full-size models: 0.35 s per picture for two folds on the RTX 3050, about 3 s on the processor, 14 s for the first picture.
 
 ## Next: Phase 2
 
 1. Free: train the 2 detector folds on the owner's RTX 3050, about 6.5 h for 12 passes with the laptop left alone, plus validation. Starts only on the owner's word. The code can learn: on 12 training images it reached mAP50 1.0. That says nothing about new patients.
-2. Then: thresholds and calibration on `vqa_val`, and connecting the detector to the service.
+2. Then: `cxr.detector.release fold0` for calibration and threshold on `vqa_val`. The connection to the app is finished.
 3. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
 
 The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma terms on Hugging Face if that has not been done.
 
 ## Not started
 
-The long detector training, MedGemma runs, calibration and the RunPod scripts.
+The long detector training, MedGemma runs, calibration on real results and the RunPod scripts.

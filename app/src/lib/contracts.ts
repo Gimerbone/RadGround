@@ -50,6 +50,7 @@ export const DetectorOutputSchema = v.pipe(
     width: size,
     height: size,
     midline_px: v.optional(v.nullable(finite), null),
+    detector: v.optional(v.nullable(v.string()), null),
     findings: v.optional(v.array(FindingSchema), []),
   }),
   v.check((d) => new Set(d.findings.map((f) => f.id)).size === d.findings.length, 'finding IDs must be unique'),

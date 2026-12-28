@@ -11,7 +11,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -39,7 +39,7 @@ function run(command, ...args) {
 function prepare() {
   for (const folder of [FILES, SAVED, WEBVIEW, `${HOME}/cxr`]) rmSync(folder, { recursive: true, force: true });
   cpSync(path('home'), HOME, { recursive: true });
-  for (const name of existsSync(SHOTS) ? readdirSync(SHOTS) : []) if (name.startsWith('app-') === inApp) rmSync(`${SHOTS}/${name}`);
+  if (!process.argv[3]) rmSync(SHOTS, { recursive: true, force: true }); // one flow keeps the pictures of the others
   mkdirSync(SHOTS, { recursive: true });
   if (!existsSync(PYTHON)) {
     run('uv', 'venv', '--no-project', `${HOME}/.venv`);
@@ -49,7 +49,7 @@ function prepare() {
   run(PYTHON, path('files.py'), FILES);
 }
 
-const environment = (extra) => ({ ...process.env, E2E_REPO: REPO, E2E_SAVED: SAVED, PYTHONDONTWRITEBYTECODE: '1', ...extra });
+const environment = (extra) => ({ ...process.env, E2E_REPO: REPO, E2E_FOUND: `${FILES}/found.json`, E2E_SAVED: SAVED, PYTHONDONTWRITEBYTECODE: '1', ...extra });
 
 const opened = [];
 
@@ -118,6 +118,7 @@ const tools = {
   servicesLeft,
   killServices: () => run('powershell', '-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*cxr.api*' -and $_.CommandLine -like '*${HOME}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`),
   file: (name) => `${FILES}/${name}`,
+  found: () => Object.values(JSON.parse(readFileSync(`${FILES}/found.json`, 'utf8'))),
   shot: (page, name) => page.screenshot({ path: `${SHOTS}/${inApp ? 'app-' : ''}${name}.png` }),
   reviews: () => readdirSync(SAVED, { recursive: true }).filter((name) => /^reviews.*\.json$/.test(String(name))),
   check(name, ok, detail = '') {

@@ -2,6 +2,15 @@
   // 20 x 20, one stroke width. Drawn for this app.
   const PATHS = {
     open: 'M2.5 15.5v-11h5l2 2.5h8v8.5z',
+    folder: 'M2.5 15.5v-11h5l2 2.5h8v8.5zM10 9v4.5M7.7 11.2h4.6',
+    list: 'M3 4.5h2M8 4.5h9M3 10h2M8 10h9M3 15.5h2M8 15.5h9',
+    previous: 'M12.5 4l-6 6 6 6',
+    next: 'M7.5 4l6 6-6 6',
+    pause: 'M7 4.5v11M13 4.5v11',
+    play: 'M6.5 4l9 6-9 6z',
+    stop: 'M5.5 5.5h9v9h-9z',
+    waiting: 'M10 3a7 7 0 100 14 7 7 0 000-14zM10 6v4l2.8 2',
+    names: 'M5 2.5h7l3 3v12H5zM7.5 9h5M7.5 12h5',
     select: 'M5 3l10.5 6.5-4.7 1.2L8.3 15.5z',
     pan: 'M10 2.5v15M2.5 10h15M7.5 5L10 2.5 12.5 5M7.5 15l2.5 2.5 2.5-2.5M5 7.5L2.5 10 5 12.5M15 7.5l2.5 2.5-2.5 2.5',
     draw: 'M3 12V3h9M3 7.5V3M14 11v6M11 14h6',

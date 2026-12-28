@@ -112,6 +112,47 @@ describe('client', () => {
     await expect(client.study(file)).rejects.toMatchObject({ kind: code, message: 'Pesan layanan.' });
   });
 
+  describe('priorities', () => {
+    const none = { revision: 0, saved_at: null, set_by: '', levels: {} };
+    const stored = { revision: 3, saved_at: '2026-12-29T08:00:00Z', set_by: 'dr. A', levels: { Pneumothorax: 'high' } };
+
+    it.each([none, stored])('reads %j', async (value) => {
+      const client = await serve(json(200, value));
+      await expect(client.priorities()).resolves.toEqual(value);
+    });
+
+    it.each([
+      { ...stored, levels: { Pneumothorax: 'urgent' } },
+      { ...stored, levels: { Pneumonia: 'high' } },
+      { ...stored, set_by: '' },
+      { ...stored, saved_at: null },
+    ])('refuses %j', async (value) => {
+      const client = await serve(json(200, value));
+      await expect(client.priorities()).rejects.toMatchObject({ kind: 'bad_response' });
+    });
+
+    it('sends what the doctor chose, with the token', async () => {
+      let seen: unknown;
+      const client = await serve(async (req, res) => {
+        seen = [req.method, req.url, req.headers['x-cxr-token'] ?? req.headers.authorization, JSON.parse(await bodyOf(req))];
+        json(200, stored)(req, res);
+      });
+      const input = { base_revision: 2, set_by: 'dr. A', levels: { Pneumothorax: 'high' } } as const;
+      await expect(client.savePriorities(input)).resolves.toEqual(stored);
+      expect(seen).toEqual(['PUT', '/priorities', expect.stringContaining('secret'), input]);
+    });
+
+    it('409 brings the stored ones, checked', async () => {
+      const input = { base_revision: 1, set_by: 'dr. B', levels: {} };
+      const conflict = { code: 'conflict', message: 'Ada versi yang lebih baru.', current: stored };
+      let client = await serve(json(409, conflict));
+      await expect(client.savePriorities(input)).rejects.toMatchObject({ kind: 'conflict', current: stored });
+      server!.close();
+      client = await serve(json(409, { ...conflict, current: { revision: 3 } }));
+      await expect(client.savePriorities(input)).rejects.toMatchObject({ kind: 'bad_response' });
+    });
+  });
+
   it('409 brings the stored review, checked', async () => {
     const conflict = { code: 'conflict', message: 'Ada revisi baru.', current: { ...review, revision: 5 } };
     let client = await serve(json(409, conflict));

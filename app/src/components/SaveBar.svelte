@@ -12,6 +12,8 @@
   let { ws, onfinish, onrestart }: Props = $props();
 
   const saved = $derived(ws.saved);
+  /** After a finished review, the next step is the next picture. */
+  const next = $derived(ws.batch.open === null ? null : ws.batch.nextUnreviewed);
   const done = $derived(saved?.status === 'final' && !ws.dirty);
 </script>
 
@@ -32,6 +34,7 @@
       Belum ada tinjauan tersimpan
     {/if}
   </p>
+  {#if done && ws.batch.open !== null && next === null}<p>Semua foto dalam daftar sudah ditinjau.</p>{/if}
   <div class="buttons">
     <button
       type="button"
@@ -41,7 +44,11 @@
       data-key="Ctrl S"
       data-side="above">Simpan draf</button
     >
-    <button type="button" class="primary" disabled={ws.saving || done} onclick={onfinish}>Selesai ditinjau</button>
+    {#if done && next !== null}
+      <button type="button" class="primary" onclick={() => ws.openCase(next)}>Lanjut ke foto {next}</button>
+    {:else}
+      <button type="button" class="primary" disabled={ws.saving || done} onclick={onfinish}>Selesai ditinjau</button>
+    {/if}
   </div>
 </div>
 
