@@ -49,6 +49,8 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 42 | MedGemma runs through transformers in 4 bits, not through llama.cpp | A LoRA training can be used as it comes, with the same rounding and prompt as in training |
 | 43 | The answer is started for the model with `{"status":` | MedGemma as published otherwise writes a list of objects, and every answer was invalid. Invalid text is still never repaired |
 | 44 | The code is public at github.com/Gimerbone/RadGround. A check runs before every push, and commits use GitHub's no-reply address | The owner's request on 29 December 2026. No X-ray data, image IDs or secrets may be published |
+| 45 | An answer whose status and words say the opposite is flagged, and the app shows "Tidak jelas" instead of a big "Ada" | Seen with MedGemma as published: "ada" above "Tidak ada kelainan yang terlihat". The checker compared answers only with the boxes |
+| 46 | mAP50 is reported with duplicates joined, as the app shows the boxes, and the raw number next to it | See `grounding.md`. The joining and its limit (IoU 0.55) were fixed before the training |
 
 ## Owner's answers
 

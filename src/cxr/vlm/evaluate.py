@@ -1,10 +1,12 @@
 """How well does the stored MedGemma answer yes/no questions? On ``vqa_val`` only.
 
-    uv run python -m cxr.vlm.evaluate [--questions 60]
+    uv run python -m cxr.vlm.evaluate [--questions 60] [--boxes app true none]
 
 Asks the same Indonesian questions three times: with the boxes of the grounding model that the app
 uses, with the radiologists' own boxes (what a perfect grounding model would give), and with the
-picture alone. Writes ``data/vlm/evaluation/<version>.json``. Prints totals only.
+picture alone. After a new grounding model only the first changes: ``--boxes app``. Writes
+``data/vlm/evaluation/<version>--<grounding model>.json`` with the totals, and next to it the raw
+answers, which stay on this computer. Prints totals only.
 """
 
 from __future__ import annotations
@@ -60,6 +62,7 @@ def score(rows: list[VqaRow], results: list) -> dict:
         "balanced_accuracy_95": [interval.low, interval.high],
         "answers": dict(Counter(map(str, said))),
         "flagged": float(flagged.mean()),
+        "reasons": dict(Counter(str(r.flag_reason) for r in results)),
         "right_when_flagged": float(right[flagged].mean()) if flagged.any() else None,
         "right_without_flag": float(right[~flagged].mean()) if (~flagged).any() else None,
     }
@@ -68,6 +71,9 @@ def score(rows: list[VqaRow], results: list) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--questions", type=int, default=60)
+    p.add_argument(
+        "--boxes", nargs="+", choices=("app", "true", "none"), default=["app", "true", "none"]
+    )
     a = p.parse_args()
     require("dua_signed")
     from cxr.detector import infer as grounding
@@ -101,30 +107,32 @@ def main() -> None:
     adapter = release["adapter"] and data / "vlm" / release["adapter"]
     vlm = infer.load(data / "vlm" / release["model"], adapter)
     report = {"questions": len(rows), "images": len(pixels), "grounding": boxes["version"]}
-    target = data / "vlm/evaluation" / f"{release['version']}.json"
+    target = data / "vlm/evaluation" / f"{release['version']}--{boxes['version']}.json"
     target.parent.mkdir(exist_ok=True)
-    for name, outputs in given.items():
-        start, results, tries = time.time(), [], 0
+    for name in a.boxes:
+        outputs = given[name]
+        start, results, raw = time.time(), [], []
         for row in rows:
             found = outputs[row.image_id]
 
-            def attempt(n: int, row=row, found=found) -> str:
-                nonlocal tries
-                tries += 1
-                return infer.answer(vlm, pixels[row.image_id], row.question, found, n)
+            def attempt(n: int, row=row, found=found, raw=raw) -> str:
+                text = infer.answer(vlm, pixels[row.image_id], row.question, found, n)
+                raw.append({"key": row.key, "attempt": n, "text": text})
+                return text
 
             # Without boxes there is nothing to check against, so only the answer counts.
             case = cases[row.image_id]
             empty = build_detector_output(row.image_id, case.width, case.height, [], case.midline)
             results.append(answer_and_check(attempt, found or empty, row.question))
         report[name] = score(rows, results) | {
-            "second_tries": tries - len(rows),
+            "second_tries": len(raw) - len(rows),
             "seconds_per_question": (time.time() - start) / len(rows),
         }
         if name == "none":
-            for key in ("flagged", "right_when_flagged", "right_without_flag"):
+            for key in ("flagged", "reasons", "right_when_flagged", "right_without_flag"):
                 del report[name][key]
         target.write_text(json.dumps(report, indent=1))
+        target.with_suffix(f".{name}.raw").write_text(json.dumps(raw), encoding="utf-8")
         print(name, json.dumps(report[name]), flush=True)
 
 

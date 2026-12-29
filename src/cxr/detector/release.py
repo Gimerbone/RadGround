@@ -50,6 +50,20 @@ def run(model: nn.Module, items: list[Item], side: int, device: torch.device) ->
     return found
 
 
+def on_val(folder: Path, items: list[Item], side: int, device: torch.device) -> tuple:
+    """The model of a fold and its raw boxes, which are kept next to it: they take minutes."""
+    model, best, kept = build(), folder / "best.pt", folder / "vqa_val_boxes.json"
+    model.load_state_dict(torch.load(best, map_location="cpu", weights_only=True))
+    ids = [i.image_id for i in items]
+    if kept.exists() and kept.stat().st_mtime > best.stat().st_mtime:
+        saved = json.loads(kept.read_text())
+        if saved["images"] == ids:
+            return model, [[(n, s, tuple(b)) for n, s, b in one] for one in saved["found"]]
+    found = run(model.to(device), items, side, device)
+    kept.write_text(json.dumps({"images": ids, "found": found}))
+    return model.cpu(), found
+
+
 def as_images(items: list[Item], per_model: Sequence[list]) -> list[DetectionImage]:
     images = []
     for item, *found in zip(items, *per_model, strict=True):
@@ -140,11 +154,8 @@ def main() -> None:
         if side not in (None, used["side"]):
             raise SystemExit("the folds were trained at different sizes")
         side = used["side"]
-        model = build()
-        best = data / "detector" / fold / "best.pt"
-        model.load_state_dict(torch.load(best, map_location="cpu", weights_only=True))
-        per_model.append(run(model.to(device), items, side, device))
-        models[fold] = model.cpu()
+        models[fold], found = on_val(data / "detector" / fold, items, side, device)
+        per_model.append(found)
     images = as_images(items, per_model)
     release, points = write(data / "detector", models, side, images, a.max_false, a.max_normal)
     print("threshold  sensitivity  precision  false/image  normal with box")

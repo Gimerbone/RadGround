@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { QUESTION_LIMIT } from '../lib/contracts';
   import { DEMO_QUESTIONS } from '../lib/demo';
-  import { EXAMPLE_QUESTIONS, flagOf, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText, STATUS_TEXT } from '../lib/text';
+  import { EXAMPLE_QUESTIONS, flagOf, headingOf, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon from './Icon.svelte';
   import ProblemNote from './ProblemNote.svelte';
@@ -87,13 +87,12 @@
     {/if}
     <div class="answer">
       <p class="soft">{ws.answer.question}</p>
+      <p class="status">{headingOf(checked)}</p>
       {#if checked.answer}
-        <p class="status">{STATUS_TEXT[checked.answer.status]}</p>
         <p>{checked.answer.jawaban}</p>
         {#if checked.answer.alasan.trim()}<p class="reason">Alasan: {checked.answer.alasan}</p>{/if}
         {#if checked.dropped_ids.length}<p class="soft">Rujukan yang tidak dipakai: {checked.dropped_ids.join(', ')}</p>{/if}
       {:else}
-        <p class="status">Tidak ada jawaban</p>
         <p>Model tidak memberi jawaban yang sah. Coba tanyakan lagi, atau ubah pertanyaannya.</p>
       {/if}
     </div>

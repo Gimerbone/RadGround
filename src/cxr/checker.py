@@ -7,6 +7,8 @@ These cases go beyond the table in the handoff (see docs/decisions.md):
 * The answer or its reason names one side and every cited box is on the other side, or
   "atas" when every cited box is "bawah" and the reverse: "perlu ditinjau".
 * The answer or its reason names a finding that no cited box shows: "perlu ditinjau".
+* The status and the answer's own words say the opposite of each other: "perlu ditinjau". This comes
+  first, because then it is not known what the model means.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ FLAG_NOT_LOCATED = "lokasi tidak ditemukan detektor"
 FLAG_REVIEW = "perlu ditinjau"
 
 Reason = Literal[
+    "contradicts_itself",
     "not_located",
     "not_cited",
     "detector_disagrees",
@@ -50,6 +53,7 @@ class CheckedAnswer(BaseModel):
 
 
 _CLAUSE = re.compile(r"[.;,]|\b(?:tetapi|tapi|namun|but)\b", re.IGNORECASE)
+_YES = re.compile(r"\s*(?:ya|ada|yes)\b", re.IGNORECASE)
 _NEGATION = re.compile(r"\b(?:tidak|tanpa|bukan|no|not|without)\b", re.IGNORECASE)
 
 
@@ -61,6 +65,19 @@ def _claimed_findings(text: str) -> set[str]:
         if not _NEGATION.search(clause)
         for label in mentioned_findings(clause)
     }
+
+
+def _contradicts_itself(answer: VlmAnswer, asked: set[str]) -> bool:
+    """``ada`` with a text that only denies, or ``tidak_ada`` with a text that affirms."""
+    first = next((c for c in _CLAUSE.split(answer.jawaban) if c.strip()), "")
+    denied = _NEGATION.search(first) is not None
+    claimed = _claimed_findings(answer.jawaban)
+    if answer.status == "ada":
+        return denied and not claimed
+    if answer.status == "tidak_ada":
+        # "Tidak, tetapi tampak kardiomegali" is no contradiction when effusion was asked for.
+        return not denied and bool(_YES.match(first) or (claimed & asked if asked else claimed))
+    return False
 
 
 def _named(words: tuple[str, str], text: str) -> set[str]:
@@ -122,6 +139,8 @@ def check(answer: VlmAnswer, detector: DetectorOutput, question: str) -> Checked
     else:
         dropped = cited_ids
         flag, reason = FLAG_REVIEW, "model_unsure"
+    if _contradicts_itself(answer, asked):
+        flag, reason = FLAG_REVIEW, "contradicts_itself"
 
     return CheckedAnswer(
         state="ok",

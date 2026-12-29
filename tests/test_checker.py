@@ -22,7 +22,8 @@ EMPTY = build_detector_output("x", W, H, [])
 Q = "Apakah terdapat Pleural effusion?"
 
 
-def ans(status, ids=(), text="Ya."):
+def ans(status, ids=(), text=None):
+    text = text or ("Ya." if status == "ada" else "Tidak.")
     return VlmAnswer(status=status, jawaban=text, alasan="", temuan_id=list(ids))
 
 
@@ -138,6 +139,26 @@ def test_named_finding_needs_a_box_of_that_finding():
 def test_denied_finding_needs_no_box():
     text = "Tampak efusi pleura, tidak ada pneumotoraks."
     assert check(full(["F1"], text), DET, OPEN).flag is None
+
+
+def test_a_status_against_its_own_words():
+    def reason(status, text, question=OPEN, ids=("F1",)):
+        r = check(ans(status, ids, text), DET, question)
+        assert (r.flag is None) == (r.flag_reason is None)
+        return r.flag_reason
+
+    for text in ("Tidak ada kelainan yang terlihat.", "Tidak, efusi pleura tidak tampak.", "No."):
+        assert reason("ada", text) == "contradicts_itself"
+    for text in ("Ya, tampak efusi pleura.", "Ada.", "Terlihat efusi pleura di kanan."):
+        assert reason("tidak_ada", text, Q) == "contradicts_itself"
+    # These are not contradictions.
+    assert reason("ada", "Ya, tetapi batasnya tidak jelas.", Q) is None
+    assert reason("ada", "Tidak ada pneumotoraks, tetapi tampak efusi pleura.") is None
+    calm = check(ans("tidak_ada", (), "Tidak, tetapi tampak kardiomegali."), EMPTY, Q)
+    assert calm.flag is None
+    assert check(ans("tidak_ada", (), "Foto dada normal."), EMPTY, OPEN).flag is None
+    # A wrong box is not hidden by it.
+    assert check(ans("tidak_ada", (), "Ya."), DET, Q).boxes
 
 
 def test_side_and_zone_are_checked_in_the_reason_too():

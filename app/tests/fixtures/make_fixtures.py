@@ -38,6 +38,7 @@ CASES = {
         ["F1"],
     ),
     "zone_mismatch": ("Apakah ada efusi pleura?", "ada", "Ya, di zona atas.", ["F1"]),
+    "contradicts_itself": ("Apakah ada efusi pleura?", "ada", "Tidak tampak efusi pleura.", ["F1"]),
     "model_unsure": ("Apakah ada nodul?", "tidak_yakin", "Tidak pasti.", ["F3"]),
     "agree_no": ("Apakah ada pneumotoraks?", "tidak_ada", "Tidak.", []),
     "invalid": ("Apakah ada efusi pleura?", None, "", []),

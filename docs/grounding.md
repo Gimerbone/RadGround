@@ -76,31 +76,50 @@ It learns, but slowly at first. One round over a training fold is about 320 upda
 
 ## Trained: first half
 
-10 epochs on fold 0 (2,633 pictures), RTX 4090, 1.7 hours, 29 December 2026. Scored on the 609 `vqa_val` pictures.
+10 epochs on fold 0 (2,541 pictures), RTX 4090, 1.7 hours, 29 December 2026. Scored on the 609 `vqa_val` pictures.
 
 | | Untrained | After training |
 |---|---|---|
-| mAP50 over 14 findings | 0.0005 | **0.139** (gate: 0.20) |
-| Findings caught at 1 false box per picture | 0% | 47% |
+| mAP50 over 14 findings, as the app shows the boxes | 0.0005 | **0.187** (gate: 0.20) |
+| Findings caught at 1 false box per picture | 0% | 53% |
 | Asked for one finding that is there (703 questions): best box right | 0.1% | 70% |
 | Mean overlap (IoU) of that box | 0.04 | 0.60 |
 | Tells present from absent findings (AUC) | 0.48 | 0.81 |
 | Tells right from left (AUC) | 0.48 | 0.58 |
 
-| Finding | AP50 |
-|---|---|
-| Aortic enlargement | 0.72 |
-| Cardiomegaly | 0.53 |
-| Nodule/Mass | 0.34 |
-| Pleural effusion, Pulmonary fibrosis, Lung Opacity | 0.09 |
-| Infiltration | 0.06 |
-| Pleural thickening | 0.02 |
-| Calcification, ILD, Other lesion | below 0.01 |
-| Atelectasis, Consolidation, Pneumothorax | 0 |
+**In the app** (threshold 0.32, chosen on `vqa_val`): it finds 47% of the radiologists' boxes, 63% of the boxes it shows are right, and 19% of the normal pictures get a box. A score of 0.7 means that about 7 of 10 such boxes are right.
 
-- mAP50 grew until epoch 8 (0.137) and then stood still, which is also when the learning rate gets small.
-- At IoU 0.4 it is almost the same (0.144), so the boxes are not merely a little off.
+The training log says 0.139 for the same model. It scores the raw boxes, and the model often draws two around one finding, of which one counts as false. The app joins them (`scores.merge`, written before the training). Both ways on the same boxes: 0.137 and 0.187. **Compare only numbers of the same kind.**
+
+| Finding | AP50 raw | AP50 as in the app |
+|---|---|---|
+| Cardiomegaly | 0.53 | 0.76 |
+| Aortic enlargement | 0.72 | 0.75 |
+| Nodule/Mass | 0.32 | 0.37 |
+| Pleural effusion | 0.09 | 0.23 |
+| Pulmonary fibrosis | 0.09 | 0.22 |
+| Infiltration, Lung Opacity | 0.07 | 0.11 |
+| Pleural thickening | 0.02 | 0.03 |
+| Calcification | 0.01 | 0.02 |
+| ILD, Other lesion | below 0.01 | below 0.01 |
+| Atelectasis, Consolidation, Pneumothorax | 0 | 0 |
+
+- The raw score grew until epoch 8 (0.137) and then stood still, which is also when the learning rate gets small.
 - It hardly understands a side in the question. The app must not rely on "kanan" or "kiri" in a search.
+
+### Why it is below the gate
+
+`cxr.detector.diagnose fold0`, 300 pictures each, duplicates joined as in the app:
+
+| | Pictures it trained on | Pictures it never saw |
+|---|---|---|
+| mAP50 over 14 findings | 0.18 | 0.23 |
+| The same boxes, whatever the name (AP50) | 0.48 | 0.54 |
+| Findings caught at 1 false box per picture | 55% | 61% |
+
+- **It is under-trained, not short of pictures.** A model that lacked data would do clearly better on the pictures it trained on. This one does not, so more training should help. The difference between the columns is chance: 300 pictures hold few boxes of most findings.
+- **The rarest findings were hardly practised.** Half a data set holds 25 boxes of pneumothorax, 19 of atelectasis and 41 of consolidation. The model gives them no useful score even on its own training pictures. Showing pictures with rare findings more often is the usual remedy.
+- **mAP50 counts all 14 findings the same,** and `vqa_val` has 3 boxes of pneumothorax, 5 of atelectasis and 11 of consolidation. One box more or less moves the mean visibly.
 
 ## Two faults in transformers 5.27.1, both handled in `model.py`
 

@@ -54,6 +54,7 @@ describe('answer', () => {
     ['side_mismatch', 'Perlu ditinjau'],
     ['zone_mismatch', 'Perlu ditinjau'],
     ['model_unsure', 'Perlu ditinjau'],
+    ['contradicts_itself', 'Perlu ditinjau'],
   ] as const)('%s: the flag comes before the answer', (reason, title) => {
     const html = answer(reason);
     expect(html).toContain('role="alert"');
@@ -62,6 +63,11 @@ describe('answer', () => {
   });
 
   it.each(['agree', 'agree_no'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
+
+  it('a model that contradicts itself gets no big "Ada"', () => {
+    expect(answer('agree')).toMatch(/class="status[^>]*>Ada</);
+    expect(answer('contradicts_itself')).toMatch(/class="status[^>]*>Tidak jelas</);
+  });
 
   it('an invalid model answer is not an answer', () => expect(answer('invalid')).toContain('Model tidak memberi jawaban yang sah'));
 

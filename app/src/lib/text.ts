@@ -4,6 +4,7 @@ import { FINDINGS, type CheckedAnswer, type Finding, type Label, type Level, typ
 import type { Origin } from './review';
 
 const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string> = {
+  contradicts_itself: 'Status dan kalimat jawaban model saling bertentangan. Jangan dipakai.',
   not_located: 'Jawaban menyatakan ada, tetapi detektor tidak menemukan lokasinya.',
   not_cited: 'Jawaban menyatakan ada tanpa merujuk kotak, padahal detektor punya temuan yang sesuai.',
   detector_disagrees: 'Jawaban menyatakan tidak ada, tetapi detektor menemukannya.',
@@ -21,7 +22,11 @@ export function flagOf(checked: CheckedAnswer): { title: string; explanation: st
   };
 }
 
-export const STATUS_TEXT: Record<VlmAnswer['status'], string> = {
+/** The big word above an answer. A model that contradicts itself has not said either. */
+export const headingOf = ({ answer, flag_reason }: CheckedAnswer) =>
+  answer === null ? 'Tidak ada jawaban' : flag_reason === 'contradicts_itself' ? 'Tidak jelas' : STATUS_TEXT[answer.status];
+
+const STATUS_TEXT: Record<VlmAnswer['status'], string> = {
   ada: 'Ada',
   tidak_ada: 'Tidak ada',
   tidak_yakin: 'Tidak yakin',
