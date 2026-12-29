@@ -23,6 +23,7 @@ from cxr.eval.metrics import (
     DetectionImage,
     average_precision,
     mean_ap,
+    mean_ap_of_draws,
     sensitivity_at_fp,
 )
 from cxr.gates import ROOT, require
@@ -33,12 +34,10 @@ def differences(
     first: Sequence[DetectionImage], other: Sequence[DetectionImage], rounds: int = 200
 ) -> tuple[float, float]:
     """95% range of the difference in mAP50. Both models get the same drawn pictures."""
-    rng, found = random.Random(0), []
-    for _ in range(rounds):
-        drawn = [rng.randrange(len(first)) for _ in first]
-        a, b = (mean_ap([images[k] for k in drawn], FINDINGS) for images in (first, other))
-        found.append(b - a)
-    found.sort()
+    rng = random.Random(0)
+    draws = [[rng.randrange(len(first)) for _ in first] for _ in range(rounds)]
+    a, b = (mean_ap_of_draws(images, FINDINGS, draws) for images in (first, other))
+    found = sorted(y - x for x, y in zip(a, b, strict=True))
     return found[round(0.025 * rounds)], found[round(0.975 * rounds) - 1]
 
 

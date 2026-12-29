@@ -55,6 +55,9 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 48 | RT-DETRv2 is back as a second model that finds the boxes, next to the grounding model. Both use the same code for training, scoring and the app | The owner proposed the detector and got approval on 29 December 2026, and asked for a comparison. This lifts item 30's exclusion of a model without text |
 | 49 | Same pictures, 10 epochs and learning rates for both; the rule for choosing was written before the detector had a result | See `comparison.md`. Otherwise the result could shape the rule |
 | 50 | The detector trains on the laptop in exact numbers | Free, about 8 hours for both halves. Rounded numbers would save 2 hours, but the other model did not use them |
+| 51 | **RT-DETRv2 finds the boxes in the app** (`rtdetrv2-r50-fold0-fold1-20261229`). Grounding DINO stays stored and can be switched back | mAP50 0.348 against 0.202, 95% range of the difference +0.109 to +0.181, so rule 2 of `comparison.md` decides. All four halves together: 0.344, no gain |
+| 52 | The box model stays on the graphics card next to MedGemma and leaves only when an answer does not get enough room | It needs 0.6 GB instead of 2.8. The old rule moved it to the processor at the first question, until a restart |
+| 53 | The 95% ranges match the boxes once and reuse that in every draw | Same numbers (tested). The old way had not finished after 10 minutes, the new one takes about 2 |
 
 ## Owner's answers
 

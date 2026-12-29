@@ -10,8 +10,6 @@ from cxr import releases
 from cxr.api.study import Study
 from cxr.contracts import DetectorOutput, build_detector_output
 
-FREE_GPU_BYTES = 3 * 2**30  # with less, for example during training, use the processor
-
 
 @dataclass(frozen=True)
 class Detector:
@@ -31,8 +29,7 @@ def load_detector(folder: Path) -> Detector | None:
         from cxr.detector.infer import find, load
 
         if not models:
-            loaded = load([folder / m for m in release["members"]], FREE_GPU_BYTES)
-            models.extend(loaded)
+            models.extend(load([folder / m for m in release["members"]]))
         found = find(models, study.pixels, release)
         return build_detector_output(
             study.study_id, study.width, study.height, found, study.midline_px

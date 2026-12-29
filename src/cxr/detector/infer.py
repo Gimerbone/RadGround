@@ -19,9 +19,11 @@ from cxr.detector.phrases import ALL
 from cxr.detector.scores import Calibration, Detection, merge
 
 
-def load(members: Sequence[Path], free_bytes: int) -> list[nn.Module]:
+def load(members: Sequence[Path]) -> list[nn.Module]:
+    """On the graphics card if there is room, for example not during training."""
     disable_progress_bar()  # it would fill the service's log
-    gpu = torch.cuda.is_available() and torch.cuda.mem_get_info()[0] >= free_bytes
+    needed = max(kinds.GPU_BYTES[kinds.of_folder(m)] for m in members)
+    gpu = torch.cuda.is_available() and torch.cuda.mem_get_info()[0] >= needed
     device = torch.device("cuda" if gpu else "cpu")
     return [kinds.load_folder(m).to(device).eval() for m in members]
 

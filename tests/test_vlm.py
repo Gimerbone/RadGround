@@ -155,6 +155,23 @@ def test_a_full_graphics_card_is_said_plainly(tiny, tmp_path, monkeypatch):
     assert (r.status_code, r.json()["code"]) == (503, "no_room") and asked_to_leave == [1]
 
 
+def test_the_boxes_only_leave_the_card_when_the_answer_needs_the_room(tmp_path):
+    asked_to_leave, full = [], []
+    boxes = Detector("boxes", found, make_room=lambda: asked_to_leave.append(1))
+
+    def generate(*_):
+        if full and not asked_to_leave:
+            raise adapter.NoRoom
+        return dump_vlm_answer(VlmAnswer(status="ada", jawaban="Ya.", alasan="", temuan_id=[]))
+
+    c = client(tmp_path, detector=boxes, answerer=adapter.Answerer("words", generate))
+    for others, left in (([], []), ([1], [1]), ([1], [1])):
+        full[:] = others
+        r = post(c, "/analyze", dicom(), question="Normal?")
+        assert r.status_code == 200 and r.json()["vlm"]["status"] == "ada"
+        assert asked_to_leave == left
+
+
 def test_every_answer_in_training_begins_like_this():
     answer = VlmAnswer(status="ada", jawaban="Ya.", alasan="", temuan_id=["F1"])
     assert dump_vlm_answer(answer).startswith(BEGINNING)

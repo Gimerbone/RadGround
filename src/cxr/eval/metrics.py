@@ -24,6 +24,32 @@ class DetectionImage:
     is_normal: bool = False
 
 
+def _in_image(image: DetectionImage, label: str, iou: float) -> tuple[list[float], list[bool], int]:
+    """Scores and hit flags of one image, best score first, and the number of true boxes."""
+    true = [b for lab, b in image.truth if lab == label]
+    used = np.zeros(len(true), bool)
+    scores, hits = [], []
+    for _, score, box in sorted((p for p in image.predicted if p[0] == label), key=lambda p: -p[1]):
+        hit = False
+        if true:
+            overlaps = iou_matrix([box], true)[0]
+            best = int(np.argmax(overlaps))
+            if overlaps[best] >= iou and not used[best]:
+                used[best] = hit = True
+        scores.append(score)
+        hits.append(hit)
+    return scores, hits, len(true)
+
+
+def _joined(
+    found: Sequence[tuple[Sequence[float], Sequence[bool], int]],
+) -> tuple[np.ndarray, np.ndarray, int]:
+    scores = np.concatenate([np.asarray(f[0], dtype=float) for f in found] or [np.zeros(0)])
+    hits = np.concatenate([np.asarray(f[1], dtype=bool) for f in found] or [np.zeros(0, bool)])
+    order = np.argsort(-scores, kind="stable")
+    return scores[order], hits[order], sum(f[2] for f in found)
+
+
 def matches(
     images: Sequence[DetectionImage], label: str, iou: float
 ) -> tuple[np.ndarray, np.ndarray, int]:
@@ -32,29 +58,10 @@ def matches(
     Pascal VOC rule: a prediction is compared with the true box it overlaps most, and a
     second hit on the same box is a false positive.
     """
-    scores, hits, total = [], [], 0
-    for image in images:
-        true = [b for lab, b in image.truth if lab == label]
-        total += len(true)
-        used = np.zeros(len(true), bool)
-        for _, score, box in sorted(
-            (p for p in image.predicted if p[0] == label), key=lambda p: -p[1]
-        ):
-            hit = False
-            if true:
-                overlaps = iou_matrix([box], true)[0]
-                best = int(np.argmax(overlaps))
-                if overlaps[best] >= iou and not used[best]:
-                    used[best] = hit = True
-            scores.append(score)
-            hits.append(hit)
-    order = np.argsort(-np.array(scores, dtype=float), kind="stable")
-    return np.array(scores, dtype=float)[order], np.array(hits, dtype=bool)[order], total
+    return _joined([_in_image(image, label, iou) for image in images])
 
 
-def average_precision(images: Sequence[DetectionImage], label: str, iou: float = 0.5) -> float:
-    """Area under the interpolated precision-recall curve. NaN when the class has no box."""
-    scores, hits, total = matches(images, label, iou)
+def _area(scores: np.ndarray, hits: np.ndarray, total: int) -> float:
     if total == 0:
         return float("nan")
     if len(hits) == 0:
@@ -68,10 +75,36 @@ def average_precision(images: Sequence[DetectionImage], label: str, iou: float =
     return float(np.sum(np.diff(np.concatenate([[0.0], recall])) * envelope))
 
 
+def average_precision(images: Sequence[DetectionImage], label: str, iou: float = 0.5) -> float:
+    """Area under the interpolated precision-recall curve. NaN when the class has no box."""
+    return _area(*matches(images, label, iou))
+
+
+def _mean(values: Sequence[float]) -> float:
+    return float(np.nanmean(values)) if not np.all(np.isnan(values)) else float("nan")
+
+
+def mean_ap_of_draws(
+    images: Sequence[DetectionImage],
+    labels: Sequence[str],
+    draws: Sequence[Sequence[int]],
+    iou: float = 0.5,
+) -> list[float]:
+    """``mean_ap`` of each draw of images. Boxes are matched once, so many draws stay fast."""
+    parts = {lab: [_in_image(image, lab, iou) for image in images] for lab in labels}
+    parts = {
+        lab: [(np.asarray(s, dtype=float), np.asarray(h, dtype=bool), n) for s, h, n in found]
+        for lab, found in parts.items()
+    }
+    return [
+        _mean([_area(*_joined([found[k] for k in drawn])) for found in parts.values()])
+        for drawn in draws
+    ]
+
+
 def mean_ap(images: Sequence[DetectionImage], labels: Sequence[str], iou: float = 0.5) -> float:
     """Mean over classes that have at least one true box."""
-    values = [average_precision(images, lab, iou) for lab in labels]
-    return float(np.nanmean(values)) if not np.all(np.isnan(values)) else float("nan")
+    return _mean([average_precision(images, lab, iou) for lab in labels])
 
 
 def sensitivity_at_fp(

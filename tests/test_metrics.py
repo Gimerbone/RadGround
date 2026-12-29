@@ -1,4 +1,5 @@
 import math
+import random
 
 import numpy as np
 import pytest
@@ -9,6 +10,7 @@ from cxr.eval.metrics import (
     bootstrap_by_image,
     finding_f1,
     mean_ap,
+    mean_ap_of_draws,
     normal_images_with_any_box,
     sensitivity_at_fp,
     yes_no_metrics,
@@ -43,6 +45,25 @@ def test_class_without_truth_is_nan_and_skipped():
     images = [img([BOX], [(0.9, BOX)])]
     assert math.isnan(average_precision(images, "B"))
     assert mean_ap(images, ["A", "B"]) == 1
+
+
+def test_draws_give_the_same_numbers_as_scoring_the_drawn_images():
+    rng = random.Random(1)
+
+    def boxes(n):
+        corners = [(rng.randrange(60), rng.randrange(60)) for _ in range(n)]
+        return [(x, y, x + 30, y + 30) for x, y in corners]
+
+    images = [
+        DetectionImage(
+            truth=[(rng.choice("AB"), b) for b in boxes(rng.randrange(3))],
+            predicted=[(rng.choice("AB"), rng.randrange(9) / 10, b) for b in boxes(6)],
+        )
+        for _ in range(20)
+    ]
+    draws = [[rng.randrange(20) for _ in range(20)] for _ in range(5)]
+    slow = [mean_ap([images[k] for k in drawn], ["A", "B"]) for drawn in draws]
+    assert mean_ap_of_draws(images, ["A", "B"], draws) == slow
 
 
 def test_sensitivity_at_one_false_box_per_image():

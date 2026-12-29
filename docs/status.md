@@ -51,23 +51,29 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
 - **Home screen** (asked for on 29 December): recently opened files, the files of a chosen folder, and a search bar. Checked with the real Windows dialogs and across a restart.
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
-- **Both models work in the app since 29 December.** The boxes come from the trained grounding model (both halves). The answers come from MedGemma as published, and the app says that it is untrained. Switching versions: `models.md`.
+- **Both models work in the app since 29 December.** The boxes come from RT-DETRv2 (both halves), which replaced Grounding DINO the same evening. The answers come from MedGemma as published, and the app says that it is untrained. Switching versions: `models.md`.
 - **Batch review works:** a folder or several files become a list. The AI checks them in the background, and the list is ordered by the priorities a doctor set, then by score. Nothing is preset. Checked with 40 synthetic patients and with 500 small pictures.
-- **Speed with both halves on the RTX 3050:** 14 s for the first picture, because the models are loaded then. When MedGemma holds the card, the boxes are computed on the processor and a picture takes about 14 s.
+- **Speed on the RTX 3050:** 7 to 10 s for the first picture, because the models are loaded then, after that about half a second. Both models now fit on the card together, so this stays below a second after a question.
 
-## Next: Phase 2, changed on 29 December 2026
+## Phase 2: the model that finds the boxes
 
-**The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Reasons, measurements and training recipe: `grounding.md`.
+**Result, 29 December 2026: RT-DETRv2 reaches mAP50 0.348 (95% range 0.318 to 0.398; gate 0.20) and is in the app.** Grounding DINO reached 0.202 on the same pictures. Details, each finding and the weak spots: `comparison.md`. Still never found: atelectasis, pneumothorax, calcification and "other lesion".
+
+How it came to this:
+
+**In the morning of 29 December the app had to use a visual grounding model, so MM Grounding DINO Tiny replaced RT-DETRv2.** Reasons, measurements and training recipe: `grounding.md`.
 
 1. **Done, free:** training, calibration and the service use the grounding model. The learning check and its result are in `grounding.md`.
 2. **Done on 29 December for USD 3.56:** both folds on RunPod, 10 epochs each. **mAP50 0.202 against a gate of 0.20, so it passes only just** (95% range 0.185 to 0.236). Heart and aorta are found reliably; atelectasis, consolidation and pneumothorax never. Details: `grounding.md`.
-3. Calibrated and in the app. Open: more training, with rare findings shown more often, and **Cari di foto**.
+3. Calibrated and in the app until the evening. It stays stored and can be switched back.
 4. MedGemma 1.5 4B as published is in the app (`models.md`). For a trained one the owner asks a senior for a model already trained on Indo-CXR-VQA. Otherwise the untrained model, or more credit.
 
 The RunPod secret `hf_token` exists. The owner has accepted the MedGemma terms on Hugging Face (checked on 29 December).
 
-**Changed again on 29 December, in the afternoon:** a detector is approved too. RT-DETRv2 trains on the laptop and is compared with the grounding model: `comparison.md`.
+**In the afternoon** the owner got a detector approved too. RT-DETRv2 trained on the laptop for 7 hours, free, and won the comparison.
+
+**MedGemma does not profit from the better boxes** (balanced accuracy 0.68 on 60 yes/no questions, 0.70 before). The boxes alone answer the same questions with 0.73: `models.md`.
 
 ## Not started
 
-"Cari di foto", further training of the grounding model and fine-tuning MedGemma. The test pictures (`vqa_test`) are still locked.
+"Cari di foto", training with rare findings shown more often, and fine-tuning MedGemma. The test pictures (`vqa_test`) are still locked.

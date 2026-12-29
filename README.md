@@ -1,6 +1,6 @@
 # CXR assistant (Viskom VG-CXR)
 
-Research prototype. A visual grounding model or a detector decides **where** ([docs/grounding.md](docs/grounding.md), [docs/comparison.md](docs/comparison.md)), MedGemma explains in Indonesian, and plain code checks that the two agree. A desktop app lets a doctor correct the boxes and ask questions ([app/README.md](app/README.md)).
+Research prototype. A detector (RT-DETRv2, which did better than a visual grounding model: [docs/comparison.md](docs/comparison.md)) decides **where**, MedGemma explains in Indonesian, and plain code checks that the two agree. A desktop app lets a doctor correct the boxes and ask questions ([app/README.md](app/README.md)).
 Not for diagnosis.
 
 - Plan: [docs/HANDOFF.md](docs/HANDOFF.md)

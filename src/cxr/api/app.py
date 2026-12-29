@@ -248,12 +248,18 @@ def create_app(
         texts = []
 
         def attempt(n: int) -> str:
-            texts.append(answerer.generate(s, found, question, n))
-            return texts[-1]
+            try:
+                text = answerer.generate(s, found, question, n)
+            except NoRoom:
+                text = None
+            if text is None:  # after the except block, which would keep a half-loaded model alive
+                detector.make_room()
+                text = answerer.generate(s, found, question, n)
+            texts.append(text)
+            return text
 
         with one_at_a_time:
             found = detect_with(detector, s)
-            detector.make_room()
             checked = answer_and_check(attempt, found, question)
         vlm = parse_vlm_answer(texts[-1])
         return {

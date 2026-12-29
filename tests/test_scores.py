@@ -134,7 +134,7 @@ def test_service_and_training_see_the_same_picture(tmp_path, shape):
 @pytest.mark.parametrize("kinds_used", [("grounding", "grounding"), ("rtdetr", "rtdetr"),
                                         ("grounding", "rtdetr")])  # fmt: skip
 def test_from_trained_folds_to_the_app(kinds_used, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(adapter, "FREE_GPU_BYTES", 2**60)  # stay off the graphics card
+    monkeypatch.setattr(kinds, "GPU_BYTES", dict.fromkeys(kinds.GPU_BYTES, 2**60))  # processor
     torch.manual_seed(0)
     models = {f"fold{n}": TINY[k]().eval() for n, k in enumerate(kinds_used)}
     images = simulated(300)

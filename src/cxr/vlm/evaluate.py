@@ -90,7 +90,7 @@ def main() -> None:
         i: np.asarray(Image.open(data / "png" / f"{i}.png")) for i in {r.image_id for r in rows}
     }
 
-    models = grounding.load([data / "detector" / m for m in boxes["members"]], 3 * 2**30)
+    models = grounding.load([data / "detector" / m for m in boxes["members"]])
     given: dict[str, dict] = {"app": {}, "true": {}, "none": dict.fromkeys(pixels)}
     for i, picture in pixels.items():
         case, (height, width) = cases[i], picture.shape

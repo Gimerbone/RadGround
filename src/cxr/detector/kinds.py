@@ -17,6 +17,8 @@ from torch import nn
 
 MODULES = {"grounding": "cxr.detector.model", "rtdetr": "cxr.detector.rtdetr"}
 NAMES = {"grounding": "mm-gdino-t", "rtdetr": "rtdetrv2-r50"}  # in the names of versions
+# Room on the graphics card for one picture at a time, both halves loaded. Measured: 2.8 and 0.6
+GPU_BYTES = {"grounding": 3 * 2**30, "rtdetr": 2**30}  # with less they run on the processor
 _KIND_OF_TYPE = {"mm-grounding-dino": "grounding", "rt_detr_v2": "rtdetr"}
 
 
@@ -29,10 +31,13 @@ def of(model: nn.Module) -> ModuleType:
     return functions(_KIND_OF_TYPE[model.config.model_type])
 
 
+def of_folder(folder: Path) -> str:
+    return _KIND_OF_TYPE[json.loads((folder / "config.json").read_text())["model_type"]]
+
+
 def load_folder(folder: Path) -> nn.Module:
     """A released model of either kind, from disk only."""
-    kind = _KIND_OF_TYPE[json.loads((folder / "config.json").read_text())["model_type"]]
-    return functions(kind).load_folder(folder)
+    return functions(of_folder(folder)).load_folder(folder)
 
 
 def settings_of(fold: Path) -> dict:
