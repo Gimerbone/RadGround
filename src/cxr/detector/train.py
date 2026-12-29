@@ -1,6 +1,8 @@
-"""Train one detector fold on the owner's computer. Can be stopped and resumed at any time.
+"""Train one fold of the grounding model. Can be stopped and resumed at any time.
 
     uv run --group train python -m cxr.detector.train --fold 0
+
+On a 6 GB card add ``--batch 1 --recompute``.
 
 Run the same command again to go on where it stopped. To stop, press Ctrl+C or create the
 file ``data/detector/STOP``. Everything is saved under ``data/detector``, which Git ignores.
@@ -27,7 +29,7 @@ import torch
 from torch import nn
 
 from cxr.detector.data import Item, batches, epoch_order, load_items
-from cxr.detector.model import build, loss_of, predict, train_mode
+from cxr.detector.model import build, loss_of, predict, recompute, train_mode
 from cxr.eval.metrics import (
     DetectionImage,
     average_precision,
@@ -43,8 +45,9 @@ from cxr.labels import FINDINGS
 class Settings:
     epochs: int = 12
     side: int = 1024
-    batch: int = 2
-    accumulate: int = 4  # 8 images per optimiser step
+    batch: int = 4
+    accumulate: int = 2  # 8 images per optimiser step
+    recompute: bool = False
     lr: float = 5e-5
     backbone_lr: float = 5e-6
     weight_decay: float = 1e-4
@@ -110,6 +113,8 @@ class Trainer:
         torch.manual_seed(s.seed)
         self.model = make_model().to(device)
         self.ema = copy.deepcopy(self.model).requires_grad_(False)
+        if s.recompute:
+            recompute(self.model)
         self.optimiser = torch.optim.AdamW(groups(self.model, s))
         self.epoch = self.batch = self.step = 0
         self.best = -1.0
@@ -183,7 +188,8 @@ class Trainer:
     ) -> bool:
         """True when all epochs are done, False when it was asked to stop."""
         s = self.s
-        clock = saved = time.monotonic()
+        clock = saved = mark = time.monotonic()
+        seen = 0
 
         def pause() -> None:
             nonlocal clock, saved
@@ -195,6 +201,7 @@ class Trainer:
         while self.epoch < s.epochs:
             order = epoch_order(len(self.train), s.seed, self.epoch)[self.batch * s.batch :]
             train_mode(self.model)
+            mark, seen = time.monotonic(), 0
             stream = batches(self.train, order, s.side, s.batch, (s.seed, self.epoch))
             for batch in stream:
                 # The last group of an epoch can be shorter.
@@ -206,6 +213,7 @@ class Trainer:
                 (loss / size).backward()
                 self.losses.append(loss.item())
                 self.batch += 1
+                seen += len(batch)
                 if self.batch % s.accumulate and self.batch < self.batches_per_epoch:
                     continue
                 self._update()
@@ -213,8 +221,10 @@ class Trainer:
                     log(
                         f"epoch {self.epoch + 1}/{s.epochs} "
                         f"image {self.batch * s.batch}/{len(self.train)} "
-                        f"loss {np.mean(self.losses[-200:]):.2f}"
+                        f"loss {np.mean(self.losses[-200:]):.2f} "
+                        f"{(time.monotonic() - mark) / seen:.3f} s/image"
                     )
+                    mark, seen = time.monotonic(), 0
                 if should_stop():
                     stream.close()
                     pause()
@@ -235,7 +245,11 @@ class Trainer:
                 partial.replace(self.folder / "best.pt")
             self.epoch, self.batch, self.losses = self.epoch + 1, 0, []
             pause()
-            report = {"hours": round(self.seconds / 3600, 3), "history": self.history}
+            report = {
+                "settings": asdict(s),
+                "hours": round(self.seconds / 3600, 3),
+                "history": self.history,
+            }
             (self.folder / "history.json").write_text(json.dumps(report, indent=1))
             log(json.dumps({k: v for k, v in entry.items() if k != "ap50"}))
             if should_stop() and self.epoch < s.epochs:
@@ -247,6 +261,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--fold", type=int, choices=(0, 1), required=True)
     p.add_argument("--epochs", type=int, default=Settings.epochs)
+    p.add_argument("--side", type=int, default=Settings.side)
+    p.add_argument("--batch", type=int, choices=(1, 2, 4, 8), default=Settings.batch)
+    p.add_argument("--recompute", action="store_true", help="less memory, more time")
     p.add_argument("--max-hours", type=float, default=24)
     p.add_argument("--limit", type=int, help="trial run: only this many training images")
     p.add_argument("--val-limit", type=int, help="trial run: only this many validation images")
@@ -271,7 +288,14 @@ def main() -> None:
     # Windows would quietly spill into slow system memory. Fail instead.
     torch.cuda.set_per_process_memory_fraction(min(1.0, (free - 200 * 2**20) / total))
     folder = base / (a.name or f"fold{a.fold}")
-    trainer = Trainer(folder, train, val, Settings(epochs=a.epochs), torch.device("cuda"))
+    settings = Settings(
+        epochs=a.epochs,
+        side=a.side,
+        batch=a.batch,
+        accumulate=8 // a.batch,
+        recompute=a.recompute,
+    )
+    trainer = Trainer(folder, train, val, settings, torch.device("cuda"))
     print(f"{len(train)} images, epoch {trainer.epoch + 1}, step {trainer.step}", flush=True)
 
     asked = False

@@ -1,4 +1,4 @@
-"""The trained detector inside the service. PyTorch is only imported when a picture needs it."""
+"""The trained grounding model inside the service. PyTorch is only imported when needed."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 from cxr.api.study import Study
 from cxr.contracts import DetectorOutput, build_detector_output
 
-FREE_GPU_BYTES = 2 * 2**30  # with less, for example during training, use the processor
+FREE_GPU_BYTES = 3 * 2**30  # with less, for example during training, use the processor
 
 
 @dataclass(frozen=True)

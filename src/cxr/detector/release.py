@@ -64,13 +64,14 @@ def write(
     honest = cross_calibrated(images)
     points = operating_points(honest)
     point = choose(points, max_false, max_normal)
-    name = f"rtdetrv2-r50-{date.today():%Y%m%d}-{'-'.join(models)}"
+    name = f"mm-gdino-t-{date.today():%Y%m%d}-{'-'.join(models)}"
     version, number = name, 1
     while (folder / "releases" / version).exists():
         number += 1
         version = f"{name}-{number}"
     for member, model in models.items():
         model.save_pretrained(folder / "releases" / version / member)
+        model.tokenizer.save_pretrained(folder / "releases" / version / member)
     release = {
         "version": version,
         "side": side,
@@ -108,13 +109,10 @@ def main() -> None:
     items = load_items(data, json.loads((data / "splits/vqa_val.json").read_text()))
     models, per_model, side = {}, [], None
     for fold in a.folds:
-        state = torch.load(
-            data / "detector" / fold / "last.pt", map_location="cpu", weights_only=True
-        )
-        if side not in (None, state["settings"]["side"]):
+        used = json.loads((data / "detector" / fold / "history.json").read_text())["settings"]
+        if side not in (None, used["side"]):
             raise SystemExit("the folds were trained at different sizes")
-        side = state["settings"]["side"]
-        del state
+        side = used["side"]
         model = build()
         best = data / "detector" / fold / "best.pt"
         model.load_state_dict(torch.load(best, map_location="cpu", weights_only=True))

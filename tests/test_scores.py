@@ -13,7 +13,8 @@ import pytest
 from PIL import Image
 
 from cxr.data.dicom import convert_file
-from cxr.detector.data import Item, prepare
+from cxr.detector.data import Item, Sample, prepare
+from cxr.detector.phrases import ALL
 from cxr.detector.scores import (
     Calibration,
     calibrate,
@@ -152,7 +153,7 @@ def test_from_trained_folds_to_the_app(tmp_path, monkeypatch, capsys):
 
     pixels = np.asarray(Image.open(io.BytesIO(post(c, "/render", data).content)))
     item = Item("", tmp_path, 300, 200, (), (), False)
-    batch = [(item, prepared(pixels, 128), None, None)]
+    batch = [Sample(item, prepared(pixels, 128), ALL, None, None)]
     found = merge([predict(m, batch, torch.device("cpu"))[0] for m in models.values()])
     want = Calibration(**release["calibration"]).apply(found)
     assert len(got["findings"]) == len(want) > 0
