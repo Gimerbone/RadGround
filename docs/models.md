@@ -35,17 +35,18 @@ uv run python -m cxr.vlm.release
 
 MedGemma as published, 29 December 2026, 60 questions about 58 pictures (half "yes", a quarter "no" on an abnormal picture, a quarter "no" on a normal one):
 
-| Boxes in the prompt | Balanced accuracy (95%) | Finds what is there | Right "no", abnormal picture | Right "no", normal picture |
-|---|---|---|---|---|
-| Untrained grounding model (the app now) | 0.62 (0.50 to 0.72) | 83% | 40% | 40% |
-| None, picture alone | 0.73 (0.61 to 0.83) | 87% | 67% | 53% |
-| The radiologists' own (a perfect grounding model) | 0.78 (0.69 to 0.86) | 100% | 73% | 40% |
+| Boxes in the prompt | Balanced accuracy (95%) | Finds what is there | Right "no", abnormal picture | Right "no", normal picture | Right without a flag | Right with a flag |
+|---|---|---|---|---|---|---|
+| Untrained grounding model | 0.62 (0.50 to 0.72) | 83% | 40% | 40% | 68% | 57% |
+| First trained half | 0.70 (0.60 to 0.80) | 93% | 53% | 40% | 84% | 55% |
+| None, picture alone | 0.73 (0.61 to 0.83) | 87% | 67% | 53% | | |
+| The radiologists' own (a perfect grounding model) | 0.78 (0.69 to 0.86) | 100% | 73% | 40% | 98% | 29% |
 
-0.50 is guessing. 60 questions are few, so the ranges are wide and overlap: this shows a direction, not a proof.
+0.50 is guessing. 60 questions are few, so the ranges are wide and overlap: this shows a direction, not a proof. The first row was measured before the checker knew contradictions.
 
 - It says "ada" too often, most of all on normal pictures, even when it is told that nothing was found.
-- With the radiologists' boxes the checker's flag separates well: 98% of the answers without a flag were right, and 29% of those with one. With the untrained boxes the flag says little (68% and 57%).
-- All but one or two of the 180 answers came in the right format.
+- **Part of that is the order of the answer.** It must write the status first. In 10 of 60 answers with the trained boxes, and 5 of 60 with the radiologists', it says "ada" and then writes a sentence that denies it. Never the other way round. The sentence was right in 11 of these 15. Taking its side would give 0.73 instead of 0.70, and 0.87 instead of 0.78. The app does not do that: it shows "Tidak jelas" with a warning. The better remedy is to let the model write its reason first and the status last. That is not tried yet and has to be checked on other questions, because this was found on these 60.
+- All but one or two of the 180 answers in a round came in the right format.
 
 ## On the laptop (RTX 3050, 6 GB)
 
