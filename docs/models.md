@@ -39,19 +39,30 @@ MedGemma as published, 29 December 2026, 60 questions about 58 pictures (half "y
 |---|---|---|---|---|---|---|
 | Untrained grounding model | 0.62 (0.50 to 0.72) | 83% | 40% | 40% | 68% | 57% |
 | First trained half | 0.70 (0.60 to 0.80) | 93% | 53% | 40% | 84% | 55% |
+| **Both trained halves (in the app)** | 0.70 (0.60 to 0.80) | 93% | 53% | 40% | 84% | 55% |
 | None, picture alone | 0.73 (0.61 to 0.83) | 87% | 67% | 53% | | |
 | The radiologists' own (a perfect grounding model) | 0.78 (0.69 to 0.86) | 100% | 73% | 40% | 98% | 29% |
 
-0.50 is guessing. 60 questions are few, so the ranges are wide and overlap: this shows a direction, not a proof. The first row was measured before the checker knew contradictions.
+0.50 is guessing. 60 questions are few, so the ranges are wide and overlap: this shows a direction, not a proof. The first row was measured before the checker knew contradictions. With both halves MedGemma gave the same "ada" or "tidak ada" to all 60 questions as with the first half; only some sentences differ.
+
+- **Better boxes do not help this MedGemma yet.** With the app's boxes it is no better than with the picture alone.
 
 - It says "ada" too often, most of all on normal pictures, even when it is told that nothing was found.
-- **Part of that is the order of the answer.** It must write the status first. In 10 of 60 answers with the trained boxes, and 5 of 60 with the radiologists', it says "ada" and then writes a sentence that denies it. Never the other way round. The sentence was right in 11 of these 15. Taking its side would give 0.73 instead of 0.70, and 0.87 instead of 0.78. The app does not do that: it shows "Tidak jelas" with a warning. The better remedy is to let the model write its reason first and the status last. That is not tried yet and has to be checked on other questions, because this was found on these 60.
+- **Part of that is the order of the answer.** It must write the status first. Then it sometimes says "ada" and writes a sentence that denies it, never the other way round:
+
+| Boxes in the prompt | Contradictions in 60 answers | The sentence was right | Balanced accuracy by status | By sentence |
+|---|---|---|---|---|
+| Both trained halves | 11 | 7 | 0.70 | 0.75 |
+| None, picture alone | 6 | 4 | 0.73 | 0.77 |
+| The radiologists' own | 5 | 5 | 0.78 | 0.87 |
+
+  The app does not take the sentence's side: it shows "Tidak jelas" with a warning. The better remedy is to let the model write its reason first and the status last. That is not tried yet and has to be checked on other questions, because this was found on these 60.
 - All but one or two of the 180 answers in a round came in the right format.
 
 ## On the laptop (RTX 3050, 6 GB)
 
-- MedGemma needs 3.3 GiB of the card and the grounding model 2.2 GiB, so both do not fit next to Windows. **With the first question the grounding model moves to the processor** until the service restarts. A picture then takes about 8 seconds instead of half a second. For a large folder, screen first and ask later.
-- First boxes about 15 s and first answer about 18 s, because the models are loaded then. After that 4 to 6 s per answer.
+- MedGemma needs 3.3 GiB of the card and the grounding model 2.2 GiB, so both do not fit next to Windows. **With the first question the grounding model moves to the processor** until the service restarts. A picture then takes about 14 seconds with both halves (8 with one) instead of half a second. For a large folder, screen first and ask later.
+- First boxes about 14 s, because the models are loaded then. The first answer takes 20 to 40 s for the same reason, after that 4 to 8 s per answer.
 - If other programs use too much of the card, the app says so instead of taking minutes on the processor.
 
 ## What was adjusted for MedGemma as published
