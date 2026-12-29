@@ -33,6 +33,20 @@ uv run python -m cxr.vlm.release
 
 `uv run python -m cxr.vlm.evaluate` asks yes/no questions on `vqa_val` with the app's boxes, with the radiologists' own boxes, and with the picture alone. Run it again for each version: same questions, so the numbers can be compared. The boxes have their own measures, see `grounding.md`.
 
+MedGemma as published, 29 December 2026, 60 questions about 58 pictures (half "yes", a quarter "no" on an abnormal picture, a quarter "no" on a normal one):
+
+| Boxes in the prompt | Balanced accuracy (95%) | Finds what is there | Right "no", abnormal picture | Right "no", normal picture |
+|---|---|---|---|---|
+| Untrained grounding model (the app now) | 0.62 (0.50 to 0.72) | 83% | 40% | 40% |
+| None, picture alone | 0.73 (0.61 to 0.83) | 87% | 67% | 53% |
+| The radiologists' own (a perfect grounding model) | 0.78 (0.69 to 0.86) | 100% | 73% | 40% |
+
+0.50 is guessing. 60 questions are few, so the ranges are wide and overlap: this shows a direction, not a proof.
+
+- It says "ada" too often, most of all on normal pictures, even when it is told that nothing was found.
+- With the radiologists' boxes the checker's flag separates well: 98% of the answers without a flag were right, and 29% of those with one. With the untrained boxes the flag says little (68% and 57%).
+- All but one or two of the 180 answers came in the right format.
+
 ## On the laptop (RTX 3050, 6 GB)
 
 - MedGemma needs 3.3 GiB of the card and the grounding model 2.2 GiB, so both do not fit next to Windows. **With the first question the grounding model moves to the processor** until the service restarts. A picture then takes about 8 seconds instead of half a second. For a large folder, screen first and ask later.
