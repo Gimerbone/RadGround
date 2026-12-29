@@ -60,7 +60,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 **The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Reasons, measurements and training recipe: `grounding.md`.
 
 1. **Done, free:** training, calibration and the service use the grounding model. The learning check and its result are in `grounding.md`.
-2. **Done on 29 December for USD 3.53:** both folds on RunPod, 10 epochs each. **mAP50 0.202 against a gate of 0.20, so it passes only just** (95% range 0.185 to 0.236). Heart and aorta are found reliably; atelectasis, consolidation and pneumothorax never. Details: `grounding.md`.
+2. **Done on 29 December for USD 3.56:** both folds on RunPod, 10 epochs each. **mAP50 0.202 against a gate of 0.20, so it passes only just** (95% range 0.185 to 0.236). Heart and aorta are found reliably; atelectasis, consolidation and pneumothorax never. Details: `grounding.md`.
 3. Calibrated and in the app. Open: more training, with rare findings shown more often, and **Cari di foto**.
 4. MedGemma 1.5 4B as published is in the app (`models.md`). For a trained one the owner asks a senior for a model already trained on Indo-CXR-VQA. Otherwise the untrained model, or more credit.
 

@@ -11,7 +11,7 @@ Last update: 29 December 2026.
 | Model that finds the boxes | `src/cxr/detector`, `src/cxr/api/detector.py` | MM Grounding DINO Tiny, both halves trained and in the app as `mm-gdino-t-fold0-fold1-20261229`. mAP50 0.202 (gate 0.20), see `grounding.md` |
 | MedGemma 1.5 4B | `src/cxr/vlm`, `src/cxr/api/answerer.py`, `data/vlm` | In the app as published, 4 bits, tested. Not fine-tuned. Switching: `models.md` |
 | GitHub | https://github.com/Gimerbone/RadGround (public) | Commit and push after every finished step. `scripts/safe_to_push.py` runs before every push |
-| RunPod | `scripts/runpod`, `runpod.md` | Nothing is running or stored there. Balance USD 3.06 on 29 December, of which USD 2 is the reserve |
+| RunPod | `scripts/runpod`, `runpod.md` | Nothing is running or stored there. Balance USD 3.03 on 29 December, of which USD 2 is the reserve |
 
 ## Waiting for the owner
 

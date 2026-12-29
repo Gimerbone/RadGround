@@ -45,8 +45,7 @@ MedGemma as published, 29 December 2026, 60 questions about 58 pictures (half "y
 
 0.50 is guessing. 60 questions are few, so the ranges are wide and overlap: this shows a direction, not a proof. The first row was measured before the checker knew contradictions. With both halves MedGemma gave the same "ada" or "tidak ada" to all 60 questions as with the first half; only some sentences differ.
 
-- **Better boxes do not help this MedGemma yet.** With the app's boxes it is no better than with the picture alone.
-
+- **The app's boxes do not make its answers better yet.** It does no better with them than with the picture alone. With the radiologists' own boxes it did best, so more accurate boxes may still help.
 - It says "ada" too often, most of all on normal pictures, even when it is told that nothing was found.
 - **Part of that is the order of the answer.** It must write the status first. Then it sometimes says "ada" and writes a sentence that denies it, never the other way round:
 

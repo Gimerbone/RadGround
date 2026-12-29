@@ -160,7 +160,7 @@ On `vqa_val` only, until Phase 5:
 |---|---|---|
 | 1. Switch training, calibration and service to the model | Laptop | Done |
 | 2. Check that it learns, and time it | Laptop | See above and `status.md` |
-| 3. Long training of both folds | RunPod, `runpod.md` | Done on 29 December, USD 3.53 |
+| 3. Long training of both folds | RunPod, `runpod.md` | Done on 29 December, USD 3.56 |
 | 4. Calibrate, then **Cari di foto** in the app | Laptop, free | Calibrated and in the app. **Cari di foto** is not built |
 | 5. MedGemma: the senior's trained model, else the untrained one, else train it | RunPod | Untrained one in the app, see `models.md` |
 
