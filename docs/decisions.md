@@ -41,6 +41,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 34 | The text part of the grounding model stays frozen. Half of the training questions name all 14 findings, a quarter one finding, a quarter a finding with a place | 14 fixed names are too little to train a language model on. Questions about absent findings teach it to draw nothing |
 | 35 | Two faults of transformers 5.27.1 are corrected in `cxr/detector/model.py` instead of changing the library version | See `grounding.md`. Both have a test, so an update of the library shows whether they are still needed |
 | 36 | The automatic stop is proven on a small pod without a card, and the training pod uses its own disk instead of a network volume | See `runpod.md`. The A40 is scarce, and a stop could lose it |
+| 37 | The paid training is on hold. The untrained grounding model was measured first | The owner's request on 29 December 2026. Result in `grounding.md`: practically zero, below a blind guess |
 
 ## Owner's answers
 

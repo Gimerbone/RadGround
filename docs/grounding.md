@@ -45,7 +45,23 @@ The real model on training pictures, 56 timed pictures per size, one per step, t
 
 Twelve passes would take about 20 h (800 px) or 31 h (1,024 px) on the laptop. The owner chose RunPod for this.
 
-Rounded numbers (bfloat16) are good enough: the same weights gave mAP50 0.247 rounded and 0.246 in full precision, and the boxes moved by half a pixel of 640 (median).
+Rounded numbers (bfloat16) give the same score as full precision (mAP50 0.247 and 0.246 with the same weights), and boxes move by half a pixel of 640 (median). **Open:** with rounding, the training loss of a picture changes by up to 11 (of about 40) when only the order of the findings changes; in full precision it does not change at all. Whether that slows learning should be tried on the laptop before the paid run.
+
+## Baseline: the model before any training
+
+29 December 2026, on the owner's request, before any paid training. All 609 `vqa_val` pictures, same measures as for the trained folds (`python -m cxr.detector.baseline`). The blind guess never looks at the picture: for each finding it draws the one box that fits the training pictures best.
+
+| | Untrained, 800 px | Untrained, 1,024 px | Blind guess |
+|---|---|---|---|
+| mAP50 over 14 findings | 0.0004 | 0.0005 | 0.0047 |
+| Findings caught at 1 false box per picture | 0% | 0% | 6.6% |
+| Normal pictures with a box scored at least 0.3 | 61% | 47% | not comparable |
+| Asked for one finding that is there (703 questions): best box right | 0.1% | 0.1% | 20.9% |
+| Mean overlap (IoU) of that box | 0.04 | 0.04 | 0.26 |
+| Tells present from absent findings (AUC, 0.5 is guessing) | 0.48 | 0.48 | 0.50 |
+| Tells right from left (AUC) | 0.47 | 0.48 | 0.50 |
+
+The same code finds a flower (0.71) and a building (0.64) in ordinary photos and gives X-ray words about 0.01 there, so the model is fed correctly. **It knows everyday things, not X-ray findings, and cannot be used without training.** A trained model has to beat the blind guess by far: its gate is mAP50 of at least 0.20.
 
 ## Learning check
 
