@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ServiceError, type ServiceClient } from '../src/lib/client';
 import type { DetectorOutput, Priorities, Review, ReviewInput, Study } from '../src/lib/contracts';
 import { StartError, type Desktop } from '../src/lib/desktop';
+import { ReadError, siftToOpen, sourceOf, type Source } from '../src/lib/files';
 import type { Box } from '../src/lib/geometry';
 import { Workspace } from '../src/lib/workspace.svelte';
 import python from './fixtures/contracts.json';
@@ -19,6 +20,7 @@ const study: Study = {
   review: null,
 };
 const file = (name = 'x.png') => new File(['x'], name);
+const source = (name = 'x.png') => sourceOf({ file: file(name), path: name });
 const stored = (input: ReviewInput, revision: number): Review => {
   const { base_revision: _, ...rest } = input;
   return { ...rest, study_id: study.study_id, revision, saved_at: '2026-12-27T08:00:00Z' };
@@ -55,7 +57,7 @@ async function setup(options: { detector?: string | null; client?: Partial<Servi
   const ws = new Workspace(desktop, makeClient);
   if (options.open !== false) {
     await ws.connect();
-    await ws.openFile(file());
+    await ws.openFile(source());
     await settle();
   }
   return { ws, client, desktop, makeClient };
@@ -81,7 +83,7 @@ describe('starting the service', () => {
     const { ws } = await setup({ open: false, desktop: { connect } });
     await ws.connect();
     expect(ws.service).toEqual({ kind: 'failed', message: 'Python tidak ada', detail: 'log' });
-    await ws.openFile(file());
+    await ws.openFile(source());
     expect(ws.problem?.restart).toBe(true);
     await ws.connect(true);
     expect(connect).toHaveBeenLastCalledWith(true);
@@ -97,7 +99,7 @@ describe('starting the service', () => {
 
   it('opens a file that was dropped too early', async () => {
     const { ws } = await setup({ open: false });
-    await ws.openFile(file());
+    await ws.openFile(source());
     expect(ws.current).toBeNull();
     await ws.connect();
     expect(ws.current?.name).toBe('x.png');
@@ -168,7 +170,7 @@ describe('automatic findings', () => {
     const late = later<DetectorOutput>();
     const detect = vi.fn<ServiceClient['detect']>().mockReturnValueOnce(late.promise).mockResolvedValue({ ...ai, findings: [] });
     const { ws } = await setup({ detector: 'd1', client: { detect } });
-    await ws.openFile(file('second.png'));
+    await ws.openFile(source('second.png'));
     await settle();
     late.resolve(ai);
     await settle();
@@ -334,7 +336,7 @@ describe('unsaved work', () => {
   ] as const)('%s', async (choice, opens, saves) => {
     const { ws, client } = await setup();
     draw(ws);
-    const opening = ws.openFile(file('next.png'));
+    const opening = ws.openFile(source('next.png'));
     await settle();
     expect(ws.current?.name).toBe('x.png');
     expect(await ws.guard()).toBe(false); // the question is not asked twice
@@ -360,7 +362,7 @@ describe('unsaved work', () => {
   it('a file that cannot be read leaves the open picture alone', async () => {
     const studyCall = vi.fn<ServiceClient['study']>().mockResolvedValueOnce(study).mockRejectedValue(new ServiceError('not_an_image'));
     const { ws } = await setup({ client: { study: studyCall } });
-    await ws.openFile(file('broken.png'));
+    await ws.openFile(source('broken.png'));
     expect(ws.problem?.message).toContain('bukan DICOM');
     expect(ws.current?.name).toBe('x.png');
   });
@@ -370,7 +372,7 @@ describe('a list of pictures', () => {
   const names = ['a.png', 'b.png', 'c.png'];
   const idOf = (blob: Blob) => (blob as File).name.charAt(0).repeat(64);
   const studyOf = (blob: Blob): Study => ({ ...study, study_id: idOf(blob) });
-  const sources = () => names.map((name) => ({ file: file(name), path: name }));
+  const sources = () => ({ kept: names.map(source), skipped: 0 });
   const saveReview: ServiceClient['saveReview'] = async (of, input) => ({ ...stored(input, input.base_revision + 1), study_id: of.study_id });
 
   async function list(client: Partial<ServiceClient> = {}, detector: string | null = 'd1') {
@@ -386,7 +388,7 @@ describe('a list of pictures', () => {
     expect(ws.current).toBeNull();
     expect(ws.batch.cases.map((c) => c.state)).toEqual(['done', 'done', 'done']);
     const single = await setup();
-    await single.ws.openFiles([{ file: file(), path: 'x.png' }]);
+    await single.ws.openFiles({ kept: [source()], skipped: 0 });
     expect(single.ws.batch.active).toBe(false);
     expect(single.ws.current?.name).toBe('x.png');
   });
@@ -403,7 +405,7 @@ describe('a list of pictures', () => {
 
   it('nothing that can be an X-ray is said, not ignored', async () => {
     const { ws } = await setup();
-    await ws.openFiles([{ file: file('a.txt'), path: 'a.txt' }, { file: file('b.txt'), path: 'b.txt' }]);
+    await ws.openFiles(siftToOpen(['a.txt', 'b.txt'].map((name) => ({ file: file(name), path: name }))));
     expect(ws.problem?.message).toContain('Tidak ada foto');
     expect(ws.current?.name).toBe('x.png');
   });
@@ -548,9 +550,52 @@ describe('a list of pictures', () => {
   it('a single picture leaves the list alone', async () => {
     const { ws } = await list();
     await ws.openCase(1);
-    await ws.openFile(file('x.png'));
+    await ws.openFile(source('x.png'));
     await settle();
     expect(ws.batch.open).toBeNull();
     expect(ws.batch.cases).toHaveLength(3);
+  });
+});
+
+describe('the home screen', () => {
+  const unreadable = (): Source => ({ ...source('hilang.png'), read: () => Promise.reject(new ReadError('Sudah dipindahkan')) });
+
+  it('is where it starts, and gives way to a picture or a list', async () => {
+    const { ws } = await setup({ open: false });
+    expect(ws).toMatchObject({ home: true, busyWithPictures: false });
+    await ws.connect();
+    await ws.openFile(source());
+    expect(ws).toMatchObject({ home: false, busyWithPictures: true });
+    ws.home = true;
+    await ws.openFiles({ kept: [source('a.png'), source('b.png')], skipped: 0 });
+    expect(ws).toMatchObject({ home: false, current: null, busyWithPictures: true });
+  });
+
+  it('keeps every picture that was on screen, but not the demo or one that did not open', async () => {
+    const { ws } = await setup();
+    await ws.openFile(unreadable());
+    expect(ws.problem).toMatchObject({ message: 'Sudah dipindahkan', restart: false });
+    expect(ws.current?.name).toBe('x.png');
+    await ws.openFiles({ kept: [source('a.png'), source('b.png')], skipped: 0 });
+    await ws.openCase(2);
+    expect(ws.shelf.recent.map((r) => r.source.name)).toEqual(['b.png', 'x.png']);
+  });
+
+  it('stays when the file cannot be opened', async () => {
+    const { ws } = await setup();
+    ws.home = true;
+    await ws.openFile(unreadable());
+    expect(ws.home).toBe(true);
+  });
+
+  it('a file of the list that is gone is said there, and the rest goes on', async () => {
+    const { ws } = await setup({ open: false, detector: 'd1' });
+    await ws.connect();
+    await ws.openFiles({ kept: [unreadable(), source('b.png')], skipped: 0 });
+    await vi.waitFor(() => expect(ws.batch.run).toBe('done'));
+    expect(ws.batch.cases.map((c) => [c.state, c.retry])).toEqual([['failed', true], ['done', false]]);
+    await ws.openCase(1);
+    expect(ws.batch.open).toBe(1);
+    expect(ws.batch.find(1)!.problem).toBe('Sudah dipindahkan');
   });
 });

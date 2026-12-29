@@ -1,6 +1,8 @@
 <script lang="ts" module>
   // 20 x 20, one stroke width. Drawn for this app.
   const PATHS = {
+    home: 'M3 9.5L10 3.5l7 6M5 8v8.5h10V8M8.3 16.5v-5h3.4v5',
+    search: 'M8.5 3a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM12.6 12.6L17 17',
     open: 'M2.5 15.5v-11h5l2 2.5h8v8.5z',
     folder: 'M2.5 15.5v-11h5l2 2.5h8v8.5zM10 9v4.5M7.7 11.2h4.6',
     list: 'M3 4.5h2M8 4.5h9M3 10h2M8 10h9M3 15.5h2M8 15.5h9',

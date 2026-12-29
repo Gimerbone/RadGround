@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod service;
+mod shelf;
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -9,6 +10,7 @@ use std::sync::{
 };
 
 use service::{Address, Failure, Service};
+use shelf::Shelves;
 use tauri::{
     webview::{Color, NewWindowResponse},
     AppHandle, Manager, State, Theme, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
@@ -80,9 +82,23 @@ fn on_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
 fn main() {
     tauri::Builder::default()
         .manage(App::default())
+        .manage(Shelves::default())
         // These commands need no entry in capabilities/: Tauri accepts them from the app's own page only.
-        .invoke_handler(tauri::generate_handler![connect_service, set_unsaved, close_window])
+        .invoke_handler(tauri::generate_handler![
+            connect_service,
+            set_unsaved,
+            close_window,
+            shelf::load_shelf,
+            shelf::choose_files,
+            shelf::choose_folder,
+            shelf::list_folder,
+            shelf::close_folder,
+            shelf::read_file,
+            shelf::remember_file,
+            shelf::forget_files,
+        ])
         .setup(|app| {
+            app.state::<Shelves>().load(app.handle());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Asisten rontgen dada (prototipe riset)")
                 .inner_size(1280.0, 720.0)
@@ -92,7 +108,8 @@ fn main() {
                 .background_color(Color(0, 0, 0, 255)) // no white flash in a dark room
                 // Private profile: WebView2 keeps no cache or page data after the app closes.
                 .incognito(true)
-                // Lets the page receive dropped files itself, so no file system access is needed.
+                // Lets the page receive dropped files itself. They come without a path, so they are
+                // not in the list of recent files after the next start.
                 .disable_drag_drop_handler()
                 .on_navigation(is_app_url)
                 .on_new_window(|_, _| NewWindowResponse::Deny)

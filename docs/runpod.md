@@ -1,6 +1,6 @@
 # Training the grounding model on RunPod
 
-Nothing here has been started. The first paid step needs the owner's one yes, after seeing balance, plan and prices.
+In use since 29 December 2026, after the owner's yes. What it cost: `spend.md`.
 
 ## What leaves the laptop
 
@@ -13,7 +13,7 @@ Nothing here has been started. The first paid step needs the owner's one yes, af
 | | |
 |---|---|
 | Name | `cxr-ground` |
-| Card | A40, 48 GB (Secure Cloud). An RTX A5000 at less than half the price if one is free |
+| Card | RTX 4090, 24 GB (Secure Cloud, USD 0.89 per hour). Planned was an A40; it and the two cheaper cards were gone within a minute |
 | Image | official template `runpod-torch-v280`, host CUDA 13.0 or newer. Our own versions are installed from `uv.lock` |
 | Disk | 40 GB container, 20 GB volume disk at `/workspace` |
 | Access | a new SSH key made only for this pod, given as its `PUBLIC_KEY`. The account's keys are not changed |
@@ -28,7 +28,7 @@ Nothing here has been started. The first paid step needs the owner's one yes, af
 4. Timed trial: `cxr.detector.train --fold 0 --name smoke --epochs 1 --stop-after-steps 60 --val-limit 40`. From its seconds per picture follow the hours and the price of the whole job.
 5. **Stop here if the job does not fit in the balance with USD 2 to spare.** First choice then: fewer epochs. Second: 800 px.
 6. Set the stop time to the expected end plus a margin. Start `job.sh train <hours> env MAX_HOURS_PER_FOLD=<h> bash scripts/runpod/train.sh`.
-7. Copy `best.pt`, `history.json` and `asked.json` of a fold to the laptop as soon as it is finished, compare checksums, then create `/workspace/COLLECTED`.
+7. `scripts/runpod/collect.sh 0 <address> <port>` and `collect.sh 1 <address> <port> last`, both running on the laptop meanwhile. Each waits for its fold, copies `best.pt`, `history.json` and `asked.json`, compares checksums, and the last one creates `/workspace/COLLECTED`, so that the pod stops.
 8. Delete the pod. The volume disk goes with it, so only after step 7. Write `spend.md`.
 
 ## Why the pod's own disk and not a network volume

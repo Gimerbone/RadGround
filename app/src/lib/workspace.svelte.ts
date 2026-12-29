@@ -7,11 +7,13 @@ import { ServiceError, type CxrClient, type ServiceClient } from './client';
 import type { Analysis, DetectorOutput, Label, Review, Study } from './contracts';
 import { createDemoClient, drawDemoPicture } from './demo';
 import { StartError, type Desktop } from './desktop';
-import { sift, type Source } from './files';
+import type { Disk } from './disk';
+import { ReadError, type Found, type Source } from './files';
 import type { Box } from './geometry';
 import { commit, everyState, mapHistory, redo, seal, startHistory, undo } from './history';
 import { createHttpClient } from './http';
 import { PriorityBook } from './priorities.svelte';
+import { Shelf } from './shelf.svelte';
 import {
   addAiFindings,
   aiFindingOf,
@@ -61,6 +63,7 @@ const NOT_RUNNING: Problem = { message: 'Layanan belum berjalan.', detail: '', r
 
 function problemOf(error: unknown): Problem {
   if (error instanceof ServiceError) return { message: error.message, detail: error.detail, restart: error.restartHelps };
+  if (error instanceof ReadError) return { message: error.message, detail: '', restart: false };
   return { message: 'Terjadi kesalahan yang tidak dikenal.', detail: String(error), restart: false };
 }
 
@@ -69,6 +72,8 @@ export class Workspace {
   models = $state.raw<{ detector: string | null; vlm: string | null }>({ detector: null, vlm: null });
   demo = $state(false);
 
+  /** The doctor went back to the home screen. What is open stays open. */
+  home = $state(true);
   current = $state.raw<OpenStudy | null>(null);
   opening = $state(false);
   /** The case of the list that is being opened. */
@@ -76,7 +81,7 @@ export class Workspace {
   /** Looking which files of a folder can be X-rays. */
   gathering = $state(false);
   /** Dropped or picked while the service was still starting. */
-  queued = $state.raw<File | number | null>(null);
+  queued = $state.raw<Source | number | null>(null);
   problem = $state.raw<Problem | null>(null);
 
   detect = $state<DetectState>('idle');
@@ -105,6 +110,7 @@ export class Workspace {
   asking = $state(false);
   askProblem = $state.raw<Problem | null>(null);
 
+  readonly shelf: Shelf;
   readonly priorities = new PriorityBook(() => this.#readyClient);
   readonly batch = new Batch({
     client: () => this.#readyClient,
@@ -120,9 +126,10 @@ export class Workspace {
   #desktop: Desktop;
   #makeClient: typeof createHttpClient;
 
-  constructor(desktop: Desktop, makeClient = createHttpClient) {
+  constructor(desktop: Desktop, makeClient = createHttpClient, disk: Disk | null = null) {
     this.#desktop = desktop;
     this.#makeClient = makeClient;
+    this.shelf = new Shelf(disk);
   }
 
   // ---- service ----
@@ -166,27 +173,30 @@ export class Workspace {
 
   // ---- opening ----
 
-  async openFile(file: File): Promise<void> {
-    const client = this.#clientFor(file);
-    if (client && (await this.guard())) await this.#open(file, file.name, client);
+  /** There is something to go back to from the home screen. */
+  get busyWithPictures(): boolean {
+    return this.current !== null || this.batch.active;
+  }
+
+  async openFile(source: Source): Promise<void> {
+    const client = this.#clientFor(source);
+    if (client && (await this.guard())) await this.#open(source, client);
   }
 
   /** null: not now. The file waits for a service that is starting. */
-  #clientFor(wanted: File | number): ServiceClient | null {
+  #clientFor(wanted: Source | number): ServiceClient | null {
     if (this.service.kind === 'starting') this.queued = wanted;
     else if (!this.#readyClient) this.problem = NOT_RUNNING;
     return this.#readyClient;
   }
 
   /** One file is opened. Several become a list, which the AI goes through in the background. */
-  async openFiles(gather: Promise<Source[]> | Source[]): Promise<void> {
+  async openFiles(gather: Promise<Found> | Found): Promise<void> {
     this.gathering = true;
     this.problem = null;
-    let found: { kept: Source[]; skipped: number };
+    let found: Found;
     try {
-      const sources = await gather;
-      // A single file is always tried, so that it gets an explanation.
-      found = sources.length === 1 ? { kept: sources, skipped: 0 } : await sift(sources);
+      found = await gather;
     } catch (error) {
       this.problem = { message: 'Folder ini tidak dapat dibaca.', detail: String(error), restart: false };
       return;
@@ -195,11 +205,12 @@ export class Workspace {
     }
     const { kept, skipped } = found;
     if (kept.length === 0) this.problem = { message: 'Tidak ada foto DICOM, PNG, atau JPEG di sana.', detail: '', restart: false };
-    else if (kept.length === 1) await this.openFile(kept[0]!.file);
+    else if (kept.length === 1) await this.openFile(kept[0]!);
     else if (await this.guard()) {
       this.#cancelOpening();
       this.close();
       this.batch.start(kept, skipped);
+      this.home = false;
       if (this.#readyClient) void this.priorities.load();
     }
   }
@@ -210,7 +221,7 @@ export class Workspace {
     if (!item) return;
     if (this.current && number === this.batch.open) return this.#cancelOpening();
     const client = this.#clientFor(item.number);
-    if (client && (await this.guard())) await this.#open(item.file, item.path, client, item.number);
+    if (client && (await this.guard())) await this.#open(item.source, client, item.number);
   }
 
   #cancelOpening(): void {
@@ -224,20 +235,25 @@ export class Workspace {
     if (!(await this.guard())) return;
     const picture = await drawDemoPicture();
     this.#demoClient = createDemoClient(picture);
-    await this.#open(picture, 'Gambar demo', this.#demoClient);
+    const name = 'Gambar demo';
+    await this.#open({ path: name, name, modified: null, disk: null, read: async () => picture }, this.#demoClient);
   }
 
   /** What is on screen stays until the new picture is ready. */
-  async #open(file: Blob, name: string, client: CxrClient, number: number | null = null): Promise<void> {
+  async #open(source: Source, client: CxrClient, number: number | null = null): Promise<void> {
     const { signal } = this.#restartJob('open');
     this.opening = true;
     this.openingCase = number;
     this.problem = null;
     try {
       await this.batch.urgent(async () => {
+        const file = await source.read();
+        if (signal.aborted) return;
         const [study, png] = await Promise.all([client.study(file, signal), client.render(file, signal)]);
         if (signal.aborted) return;
-        this.#show({ file, name, url: URL.createObjectURL(png), study }, client === this.#demoClient, number);
+        const demo = client === this.#demoClient;
+        this.#show({ file, name: source.path, url: URL.createObjectURL(png), study }, demo, number);
+        if (!demo) this.shelf.remember(source);
         void this.#runDetector();
       });
     } catch (error) {
@@ -258,12 +274,14 @@ export class Workspace {
     this.close();
     this.batch.recordFailure(number, fault);
     this.batch.open = number;
+    this.home = false;
   }
 
   #show(next: OpenStudy, demo: boolean, number: number | null): void {
     this.close();
     this.demo = demo;
     this.current = next;
+    this.home = false;
     if (number !== null) this.batch.opened(number, next.study);
     const { review, midline_px } = next.study;
     if (review) this.#load(review);

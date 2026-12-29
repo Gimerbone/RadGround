@@ -5,7 +5,7 @@
 import { arrange, FITS, isFinal, sameLayout, type Case, type Filter, type Layout } from './cases';
 import { ServiceError, type ServiceClient } from './client';
 import type { DetectorOutput, Review, Study } from './contracts';
-import type { Source } from './files';
+import { ReadError, type Source } from './files';
 import type { PriorityBook } from './priorities.svelte';
 
 export interface BatchLinks {
@@ -60,10 +60,9 @@ export class Batch {
 
   start(sources: Source[], skipped: number): void {
     this.#end();
-    this.cases = sources.map(({ file, path }, i) => ({
+    this.cases = sources.map((source, i) => ({
       number: i + 1,
-      file,
-      path,
+      source,
       state: 'waiting',
       problem: '',
       retry: false,
@@ -277,9 +276,11 @@ export class Batch {
     }
   }
 
-  async #check({ number, file }: Case, client: ServiceClient, signal: AbortSignal): Promise<void> {
+  async #check({ number, source }: Case, client: ServiceClient, signal: AbortSignal): Promise<void> {
     this.#update(number, { state: 'checking' });
     try {
+      const file = await source.read();
+      if (signal.aborted) return;
       const study = await client.study(file, signal);
       if (signal.aborted) return;
       this.#recordStudy(number, study);
@@ -297,7 +298,7 @@ export class Batch {
     }
   }
 
-  async #detect(number: number, file: File, study: Study, client: ServiceClient, signal: AbortSignal): Promise<void> {
+  async #detect(number: number, file: Blob, study: Study, client: ServiceClient, signal: AbortSignal): Promise<void> {
     const result = client.detect(file, study, signal);
     this.#checking = { number, result };
     try {
@@ -342,6 +343,7 @@ export type Fault = Pick<Case, 'problem' | 'retry'>;
 
 /** null: it is not this file, the service is gone. One must not be taken for the other. */
 export async function faultOfFile(error: unknown, client: ServiceClient): Promise<Fault | null> {
+  if (error instanceof ReadError) return { problem: error.message, retry: true };
   if (!(error instanceof ServiceError)) return { problem: 'Terjadi kesalahan yang tidak dikenal.', retry: true };
   if (!error.restartHelps) return { problem: error.message, retry: error.kind === 'bad_response' };
   try {

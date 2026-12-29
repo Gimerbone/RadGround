@@ -1,6 +1,6 @@
 # Desktop app (Tauri 2)
 
-The doctor's screen of the CXR assistant: open an X-ray (DICOM, PNG, JPEG), correct the AI's boxes and
+The doctor's screen of the CXR assistant: find an X-ray on the home screen, open it (DICOM, PNG, JPEG), correct the AI's boxes and
 findings or draw new ones, and save the review. Or open many at once: the AI goes through them in the
 background and puts them in a reading order. The app starts the Python service in `src/cxr/api` and talks
 to it as described in [API.md](API.md). Without a trained model, everything except automatic findings and
@@ -12,11 +12,23 @@ Research prototype. Not for diagnosis.
 
 More in `docs/`, all with made-up pictures.
 
+## Home screen
+
+![The home screen](docs/9-home.png)
+
+- **Terakhir dibuka:** the last 20 pictures that were on screen. One click opens one again. A file that has moved away says so.
+- **Isi folder:** every possible X-ray in the chosen folder and below it (Ctrl+Shift+O). Open one, or all of them as a list
+  with "Tinjau N foto". The folder is read again at the next start and with "Baca ulang", not by itself.
+- **Search (Ctrl+F)** looks at name and folder, in both lists at once. "Tinjau N foto" then takes only what was found.
+- **Going home closes nothing.** Unsaved work stays, and Esc goes back to the picture.
+- **Dropped files** come without a path, so they are in the recent list only until the app closes.
+- At most 20,000 files of a folder are looked at, and the screen says when that was not all.
+
 ## Many patients
 
 ![The list](docs/7-list.png)
 
-Choose a folder (Ctrl+Shift+O), or open or drop several files. The AI checks them one at a time, and the
+"Tinjau N foto" on the home screen, or several files at once from the dialog or dropped. The AI checks them one at a time, and the
 picture the doctor opens goes first. `L` hides the list, Page Up and Page Down go through it.
 
 - **The order is a reading aid, not a measure of how ill someone is.** First what needs a check by hand
@@ -59,7 +71,7 @@ npm run e2e           # drives the built page in Edge
 npm run e2e -- app    # drives the built desktop app; opens windows
 ```
 
-`npm run e2e` runs the real service with a test folder for its reviews and pictures it draws itself. Some
+`npm run e2e -- app` also answers the real Windows dialogs (`e2e/dialog.ps1`). `npm run e2e` runs the real service with a test folder for its reviews and pictures it draws itself. Some
 stories add an invented detector and language model (`e2e/home`). Screenshots go to `e2e/work/shots`.
 
 After a change to `contracts.py`, `checker.py`, `geometry.py` or `labels.py`, regenerate the fixtures
@@ -72,6 +84,7 @@ out of step.
 |---|---|
 | `src/lib/workspace.svelte.ts` | The state: open picture, findings, undo, saving, conflicts, unsaved work |
 | `src/lib/batch.svelte.ts` | The list of pictures: the queue, failures, what each row knows |
+| `src/lib/shelf.svelte.ts`, `disk.ts`, `src-tauri/src/shelf.rs` | The home screen: recent files, the chosen folder, the Windows dialogs, reading files |
 | `src/lib/cases.ts`, `files.ts` | Order and filters; which files of a folder can be X-rays |
 | `src/lib/priorities.svelte.ts` | The doctor's priority per finding |
 | `src/lib/viewport.ts`, `edit.ts` | Screen to image and back; moving, resizing and drawing boxes |
@@ -102,11 +115,16 @@ out of step.
   address. The window cannot navigate to, or open, another site.
 - Port and token of the service reach the page through a command of the app, which Tauri accepts only from the
   app's own page. The page has no other Tauri permission (`src-tauri/capabilities/main.json` is empty).
-- Patient data and the file name appear only in the details drawer, which is closed for every new picture. The
-  file name is never sent. The reviewer's name is saved with the review.
+- **The home screen shows and remembers file names, which may hold a patient's name.** The paths and times of the last
+  20 pictures and the path of the chosen folder are kept in `%APPDATA%\id.vgcxr.asisten\home.json` (or in
+  `CXR_APP_DATA`), nothing else. "Kosongkan daftar" and "Tutup folder" remove them.
+- The page has no access to the disk. It can read only files that were chosen in a Windows dialog, are in the chosen
+  folder, or are in the recent list.
+- While a picture is reviewed, patient data and the file name appear only in the details drawer, which is closed for
+  every new picture. The file name is never sent. The reviewer's name is saved with the review.
 - The list shows numbers. File names, which may hold a patient's name, appear only after a click, and that
   choice is not remembered. Rows keep no DICOM tags and no pixels.
-- The window uses a private WebView2 profile, so the page remembers nothing between starts.
+- The window uses a private WebView2 profile, so the page itself remembers nothing between starts.
 - The app has no telemetry. WebView2 is part of Windows and follows the Windows diagnostic settings.
 
 ## Limits

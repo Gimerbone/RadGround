@@ -26,6 +26,7 @@ const HOME = path(`${WORK}/home`);
 const FILES = path(`${WORK}/files`);
 const SAVED = path(`${WORK}/saved`);
 const WEBVIEW = path(`${WORK}/webview`);
+const APP_DATA = path(`${WORK}/appdata`);
 const SHOTS = path(`${WORK}/shots`);
 const PYTHON = `${HOME}/.venv/Scripts/python.exe`;
 const APP = path('../src-tauri/target/release/cxr-app.exe');
@@ -37,7 +38,7 @@ function run(command, ...args) {
 }
 
 function prepare() {
-  for (const folder of [FILES, SAVED, WEBVIEW, `${HOME}/cxr`]) rmSync(folder, { recursive: true, force: true });
+  for (const folder of [FILES, SAVED, WEBVIEW, APP_DATA, `${HOME}/cxr`]) rmSync(folder, { recursive: true, force: true });
   cpSync(path('home'), HOME, { recursive: true });
   if (!process.argv[3]) rmSync(SHOTS, { recursive: true, force: true }); // one flow keeps the pictures of the others
   mkdirSync(SHOTS, { recursive: true });
@@ -49,7 +50,7 @@ function prepare() {
   run(PYTHON, path('files.py'), FILES);
 }
 
-const environment = (extra) => ({ ...process.env, E2E_REPO: REPO, E2E_FOUND: `${FILES}/found.json`, E2E_SAVED: SAVED, PYTHONDONTWRITEBYTECODE: '1', ...extra });
+const environment = (extra) => ({ ...process.env, E2E_REPO: REPO, E2E_FOUND: `${FILES}/found.json`, E2E_SAVED: SAVED, CXR_APP_DATA: APP_DATA, PYTHONDONTWRITEBYTECODE: '1', ...extra });
 
 const opened = [];
 
@@ -102,6 +103,9 @@ async function openBrowser(extra, viewport, deviceScaleFactor) {
 /** Like a click on the X of the window, which a page cannot do. */
 const clickClose = (app) => run('powershell', '-NoProfile', '-Command', `[void](Get-Process -Id ${app.pid}).CloseMainWindow()`);
 
+/** Types a path into the Windows dialog that is open, or cancels it. */
+const answerDialog = (app, text = '') => run('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path('dialog.ps1'), String(app.pid), text);
+
 /** Services of this test that are still running. */
 function servicesLeft() {
   const query = "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object CommandLine -like '*cxr.api*' | ForEach-Object CommandLine";
@@ -115,6 +119,7 @@ const tools = {
   open,
   inApp,
   clickClose,
+  answerDialog,
   servicesLeft,
   killServices: () => run('powershell', '-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='python.exe'" | Where-Object { $_.CommandLine -like '*cxr.api*' -and $_.CommandLine -like '*${HOME}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`),
   file: (name) => `${FILES}/${name}`,
@@ -134,6 +139,7 @@ for (const [name, flow] of Object.entries(flows)) {
   if (wanted && name !== wanted) continue;
   console.log(name);
   rmSync(SAVED, { recursive: true, force: true }); // each story starts without reviews
+  rmSync(APP_DATA, { recursive: true, force: true }); // and without recent files
   mkdirSync(SAVED);
   await flow(tools).catch((error) => tools.check(name, false, error.stack));
   await Promise.all(opened.splice(0).map(({ stop }) => stop().catch(() => {}))); // after a failure

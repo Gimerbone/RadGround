@@ -49,6 +49,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Works:** opening DICOM, PNG and JPEG; DICOM details in a closed side panel; drawing, moving, resizing and renaming boxes; undo; saving drafts and finished reviews next to the AI's untouched version.
 - **Run it:** `release/Asisten Rontgen.exe` (not in Git; built with `npm run tauri build -- --no-bundle` in `app/`). It starts the Python service itself.
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
+- **Home screen** (asked for on 29 December): recently opened files, the files of a chosen folder, and a search bar. Checked with the real Windows dialogs and across a restart.
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
 - **Waits for the detector:** automatic findings. **Waits for MedGemma:** questions and answers.
 - **Batch review works:** a folder or several files become a list. The AI checks them in the background, and the list is ordered by the priorities a doctor set, then by score. Nothing is preset. Checked with 40 synthetic patients and with 500 small pictures.
@@ -59,7 +60,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 **The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Reasons, measurements and training recipe: `grounding.md`.
 
 1. **Done, free:** training, calibration and the service use the grounding model. The learning check and its result are in `grounding.md`.
-2. **Ready, paid, waits for the owner's yes:** both folds on RunPod. Steps, safety and what is uploaded: `runpod.md`.
+2. **Running since 29 December, 03:22 UTC, after the owner's yes:** both folds on RunPod, 10 epochs each. Costs: `spend.md`. Steps and safety: `runpod.md`.
 3. Then, free: `cxr.detector.release fold0 fold1` for calibration and threshold on `vqa_val`, and **Cari di foto** in the app.
 4. MedGemma: the owner asks a senior for a model already trained on Indo-CXR-VQA. Otherwise the untrained model, or more credit.
 
@@ -67,4 +68,4 @@ The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma 
 
 ## Not started
 
-The long training, calibration on real results, "Cari di foto" and MedGemma.
+Calibration on real results, "Cari di foto" and MedGemma.

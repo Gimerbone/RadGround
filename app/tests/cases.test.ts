@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { arrange, FITS, leadOf, rank, sameLayout, topLabels, type Case, type Layout } from '../src/lib/cases';
 import type { DetectorOutput, Label, Levels, Review } from '../src/lib/contracts';
-import { mayBeXray, sift } from '../src/lib/files';
+import { mayBeXray, sift, sourceOf } from '../src/lib/files';
 import { caseText } from '../src/lib/text';
 
 /** undefined: not checked yet. []: the AI found nothing. */
@@ -11,8 +11,7 @@ function make(found?: Found, more: Partial<Case> = {}): Case {
   const findings = found?.map(([label, score], i) => ({ id: `F${i + 1}`, label, score }));
   return {
     number: ++last,
-    file: new File([], 'x'),
-    path: 'x',
+    source: sourceOf({ file: new File([], 'x'), path: 'x' }),
     state: found ? 'done' : 'waiting',
     problem: '',
     retry: false,

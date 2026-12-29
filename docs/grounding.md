@@ -45,7 +45,7 @@ The real model on training pictures, 56 timed pictures per size, one per step, t
 
 Twelve passes would take about 20 h (800 px) or 31 h (1,024 px) on the laptop. The owner chose RunPod for this.
 
-Rounded numbers (bfloat16) give the same score as full precision (mAP50 0.247 and 0.246 with the same weights), and boxes move by half a pixel of 640 (median). **Open:** with rounding, the training loss of a picture changes by up to 11 (of about 40) when only the order of the findings changes; in full precision it does not change at all. Whether that slows learning should be tried on the laptop before the paid run.
+Rounded numbers (bfloat16) give the same score as full precision (mAP50 0.247 and 0.246 with the same weights), and boxes move by half a pixel of 640 (median). That is for answering. **For training, rounding is off:** with it, the loss of a picture changes by up to 11 (of about 40) when only the order of the findings changes, and in full precision not at all. Measured on 10 training pictures at 640 px: the direction the model learns in agrees with the exact one by 0.965 (median) and 0.859 (worst) with rounding, and by 1.000 and 0.948 with full precision and fast matrix products (TF32), which is what the training uses. On the RTX 4090 rounding would save only 8% of the time.
 
 ## Baseline: the model before any training
 

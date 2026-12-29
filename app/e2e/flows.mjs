@@ -1,4 +1,5 @@
 import { cpSync, readFileSync, renameSync } from 'node:fs';
+import { win32 } from 'node:path';
 
 /** One object per story. Each starts its own service and page, and stops them. */
 
@@ -10,6 +11,12 @@ const settled = (page) => page.waitForTimeout(80);
 const load = async (page, file) => {
   await page.setInputFiles(ONE, file);
   await page.waitForSelector('.frame img');
+};
+
+/** Chooses a folder on the home screen, and opens all of its pictures. */
+const openFolder = async (page, folder) => {
+  await page.setInputFiles(FOLDER, folder);
+  await page.getByRole('button', { name: /^Tinjau \d/ }).click();
 };
 
 /** Boxes in original pixels, read back from what is drawn on screen. */
@@ -94,8 +101,8 @@ function expected(found, levels = {}) {
 }
 
 export const flows = {
-  async 'manual review without a model'({ open, file, check, shot, reviews }) {
-    const { page, stop } = await open();
+  async 'manual review without a model'({ open, inApp, answerDialog, file, check, shot, reviews }) {
+    const { page, app, stop } = await open();
     const errors = [];
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -108,9 +115,14 @@ export const flows = {
     await load(page, file('rahasia_uji.dcm'));
     await page.waitForSelector('text=Temuan otomatis belum tersedia');
     // The two other ways to open a file.
-    const picker = page.waitForEvent('filechooser');
-    await page.keyboard.press('Control+o');
-    await (await picker).setFiles(file('kecil.jpg'));
+    if (inApp) {
+      await page.keyboard.press('Control+o');
+      answerDialog(app, win32.normalize(file('kecil.jpg')));
+    } else {
+      const picker = page.waitForEvent('filechooser');
+      await page.keyboard.press('Control+o');
+      await (await picker).setFiles(file('kecil.jpg'));
+    }
     await page.waitForSelector('text=JPEG, 900 x 1080');
     check('Ctrl+O opens a file', true);
     const bytes = readFileSync(file('rahasia_uji.dcm')).toString('base64');
@@ -119,7 +131,7 @@ export const flows = {
       data.items.add(new File([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], 'jatuh.dcm'));
       return data;
     }, bytes);
-    await page.dispatchEvent('.film', 'drop', { dataTransfer: dropped });
+    await page.dispatchEvent('main', 'drop', { dataTransfer: dropped });
     await page.waitForSelector('text=DICOM, 2000 x 2400');
     check('a dropped DICOM opens', (await page.innerText('header')).includes('DICOM, 2000 x 2400'));
     const visible = async () => (await page.title()) + (await page.evaluate(() => document.body.innerText));
@@ -378,7 +390,7 @@ export const flows = {
     check('and takes the service with it', servicesLeft().length === 0, String(servicesLeft()));
 
     const slow = await open({ E2E_FAIL: 'slow' });
-    check('the window is there before the service', await slow.page.locator('h1', { hasText: 'Menyiapkan layanan' }).isVisible());
+    check('the window is there before the service', await slow.page.locator('.home', { hasText: 'Menyiapkan layanan' }).isVisible());
     await shot(slow.page, '21-starting');
     await load(slow.page, file('rahasia_uji.dcm')); // waits for the service
     check('the saved note is back', (await slow.page.getByLabel('Catatan umum').inputValue()) === 'belum disimpan');
@@ -449,12 +461,155 @@ export const flows = {
     }
   },
 
+  async 'the home screen'({ open, inApp, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    const errors = [];
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const [recent, folder] = [page.locator('.lists section').first(), page.locator('.lists section').last()];
+    const names = (section) => section.locator('.name').allTextContents();
+    const search = page.getByLabel('Cari berkas');
+    check('it starts empty and says what to do', /Belum ada/.test(await recent.innerText()) && /Pilih folder untuk/.test(await folder.innerText()));
+
+    await page.setInputFiles(FOLDER, file('pasien'));
+    await folder.getByText('40 foto', { exact: true }).waitFor();
+    const text = await folder.innerText();
+    check('the folder is listed, not opened', /pasien/.test(text) && /2 berkas lain/.test(text) && (await list(page).count()) === 0, text.slice(0, 200));
+    check('in reading order', (await names(folder)).slice(0, 2).join() === 'rahasia_01.png,rahasia_02.png', String((await names(folder)).slice(0, 2)));
+    await shot(page, '60-home-folder');
+
+    await page.keyboard.press('Control+f');
+    await page.keyboard.type('sub 34');
+    check('the search looks at name and folder', (await names(folder)).join() === 'rahasia_34.png', String(await names(folder)));
+    await search.fill('RAHASIA 12');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('text=DICOM, 1000 x 1200, >> visible=true').catch(() => {});
+    await page.waitForSelector('.panel .row, .panel .empty, .panel p');
+    check('Enter opens the row, and no list', (await page.innerText('header')).includes('DICOM') && (await list(page).count()) === 0, await page.innerText('header'));
+    check('the name is not on the review screen', !(await page.evaluate(() => document.body.innerText)).includes('rahasia'));
+
+    // Back home: what is open stays open and cannot be changed from here.
+    await page.getByLabel('Catatan umum').fill('masih di sini');
+    await page.getByRole('button', { name: 'Beranda' }).click();
+    check('it is the first recent file', (await names(recent)).join() === 'rahasia_12', String(await names(recent)));
+    check('the folder is still there', (await folder.innerText()).includes('40 foto'));
+    await folder.locator('[data-row]').first().focus();
+    for (const key of ['Delete', 'n', 'Control+z', 'Control+s']) await page.keyboard.press(key);
+    await page.keyboard.press('Escape');
+    check('Esc goes back, and the keys did nothing', (await page.getByLabel('Catatan umum').inputValue()) === 'masih di sini' && !(await status(page)).includes('tersimpan'), await status(page));
+
+    // Another file asks about the unsaved note first.
+    await page.keyboard.press('Control+f');
+    await search.fill('sub');
+    await page.getByRole('button', { name: 'Tinjau 10 foto' }).click();
+    await page.waitForSelector('text=Simpan perubahan dulu?');
+    await page.getByRole('button', { name: 'Batal', exact: true }).click();
+    check('Batal stays on the home screen', await search.isVisible());
+    await page.getByRole('button', { name: 'Tinjau 10 foto' }).click();
+    await page.getByRole('button', { name: 'Simpan draf' }).last().click();
+    await screened(page);
+    check('only what was found is reviewed', (await listed(page)).length === 10);
+    await caseRow(page, 3).click();
+    await caseOpen(page, 3);
+    await page.getByRole('button', { name: 'Beranda' }).click();
+    check('a case of the list is a recent file too', (await names(recent)).join() === 'rahasia_33.png,rahasia_12', String(await names(recent)));
+    await shot(page, '61-home-recent');
+    await page.getByRole('button', { name: 'Hapus rahasia_33.png dari daftar' }).click();
+    check('one can be removed', (await names(recent)).join() === 'rahasia_12');
+    await page.getByRole('button', { name: 'Kosongkan daftar' }).click();
+    check('and all of them', (await names(recent)).length === 0);
+    await page.getByRole('button', { name: 'Kembali ke foto' }).click();
+    await caseOpen(page, 3);
+    check('no errors in the console', errors.length === 0, errors.join('\n'));
+    await stop();
+
+    if (inApp) return;
+    for (const [size, scale] of [[{ width: 1920, height: 1010 }, 1], [{ width: 1280, height: 650 }, 1.5], [{ width: 960, height: 520 }, 1.25]]) {
+      const other = await open({}, size, scale);
+      await other.page.setInputFiles(FOLDER, file('banyak'));
+      await other.page.getByText('300 dari 500 ditampilkan').waitFor({ state: 'attached' });
+      const cut = await other.page.evaluate(() =>
+        [...document.querySelectorAll('.home button, .home h1, .home h2, .home header p, .home input')]
+          .filter((n) => n.checkVisibility() && (n.getBoundingClientRect().right > innerWidth + 0.5 || n.scrollWidth > n.clientWidth + 1))
+          .map((n) => n.textContent.trim() || n.ariaLabel),
+      );
+      const rows = await other.page.locator('.lists ul').last().evaluate((ul) => ul.clientHeight / 41);
+      check(`${size.width}x${size.height}: nothing is cut off, and rows are visible`, cut.length === 0 && rows >= 4, `${cut.slice(0, 5)} ${rows}`);
+      await shot(other.page, `62-home-${size.width}x${size.height}`);
+      await other.stop();
+    }
+  },
+
+  async 'files from the disk'({ open, inApp, answerDialog, file, check, shot }) {
+    if (!inApp) return;
+    const windows = (name) => win32.normalize(file(name));
+    const recent = (page) => page.locator('.lists section').first();
+    const folder = (page) => page.locator('.lists section').last();
+    cpSync(file('kecil.jpg'), file('sementara.jpg'));
+    const { page, app, stop } = await open({ E2E_MODELS: '1' });
+    const errors = [];
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    await page.getByRole('button', { name: 'Pilih berkas' }).waitFor();
+
+    // The page itself may not read what nobody chose.
+    const refused = await page.evaluate((path) => window.__TAURI_INTERNALS__.invoke('read_file', { path }).then(() => 'read', String), windows('sintetis.png'));
+    check('the page cannot read a file that was not chosen', refused === 'unknown', refused);
+
+    await page.getByRole('button', { name: 'Pilih berkas' }).click();
+    answerDialog(app); // cancelled
+    await settled(page);
+    check('cancelling changes nothing', await page.locator('.home').isVisible());
+    await page.getByRole('button', { name: 'Pilih berkas' }).click();
+    answerDialog(app, windows('sementara.jpg'));
+    await page.waitForSelector('text=JPEG, 900 x 1080');
+    check('a file from the Windows dialog opens', true);
+
+    await page.keyboard.press('Control+Shift+O');
+    answerDialog(app, windows('pasien'));
+    await folder(page).getByText('40 foto', { exact: true }).waitFor();
+    check('a folder from the Windows dialog is listed', (await folder(page).innerText()).includes('2 berkas lain'));
+    await shot(page, '63-home-disk');
+    await folder(page).locator('[data-row]', { hasText: 'rahasia_12' }).click();
+    await page.waitForFunction(() => document.querySelector('header p')?.innerText.includes('DICOM'));
+    check('a file of the folder opens', true);
+    await stop();
+    renameSync(file('sementara.jpg'), file('sementara-pindah.jpg'));
+
+    // The next start.
+    const next = await open({ E2E_MODELS: '1', E2E_FAIL: 'slow' });
+    const top = () => next.page.locator('.lists').evaluate((lists) => lists.getBoundingClientRect().top);
+    check('the files are there before the service', await next.page.getByText('Menyiapkan layanan').isVisible());
+    const before = await top();
+    await next.page.waitForSelector('text=Atau letakkan berkas');
+    check('and nothing moves when it is ready', before === (await top()), `${before} ${await top()}`);
+    await recent(next.page).locator('.name').first().waitFor();
+    const kept = await recent(next.page).innerText();
+    check('recent files are still there after a restart', /rahasia_12[^]*sementara\.jpg/.test(kept), kept);
+    check('with the end of the path', kept.includes('…\\files\\pasien'), kept);
+    check('one that is gone says so and cannot be opened', kept.includes('Sudah tidak ada') && (await recent(next.page).locator('[data-row]:disabled').count()) === 1, kept);
+    await folder(next.page).getByText('40 foto', { exact: true }).waitFor();
+    check('and so is the folder', true);
+    await shot(next.page, '64-home-restart');
+    await recent(next.page).locator('[data-row]').first().click();
+    await next.page.waitForFunction(() => document.querySelector('header p')?.innerText.includes('DICOM'));
+    check('a recent file opens with one click', true);
+
+    await next.page.getByRole('button', { name: 'Beranda' }).click();
+    await next.page.getByRole('button', { name: /^Tinjau 40/ }).click();
+    await screened(next.page);
+    check('the whole folder is screened from the disk', sameList((await listed(next.page)).toSorted((a, b) => a - b), Array.from({ length: 40 }, (_, i) => i + 1)));
+    // The refusal above is the only one.
+    check('no other errors in the console', errors.length === 1 && errors[0].includes('500'), errors.join('\n'));
+    await next.stop();
+  },
+
   async 'a folder of patients'({ open, inApp, clickClose, file, found, check, shot, reviews }) {
     const { page, app, ended } = await open({ E2E_MODELS: '1' });
     const errors = [];
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     page.on('pageerror', (e) => errors.push(String(e)));
-    await page.setInputFiles(FOLDER, file('pasien'));
+    await openFolder(page, file('pasien'));
     await list(page).waitFor();
     const panel = () => list(page).textContent();
     check('40 pictures, two other files skipped', /40 foto/.test(await panel()) && /2 berkas lain/.test(await panel()), await panel());
@@ -551,7 +706,7 @@ export const flows = {
     await page.getByRole('button', { name: 'Tampilkan nama berkas' }).click();
 
     // The same folder again: the list is new, the review is not.
-    await page.setInputFiles(FOLDER, file('pasien'));
+    await openFolder(page, file('pasien'));
     await page.waitForSelector('text=40 foto siap ditinjau');
     await page.waitForFunction((n) => document.querySelector(`[data-case="${n}"]`).textContent.includes('Selesai'), first);
     check('a finished case is still finished', true);
@@ -567,7 +722,7 @@ export const flows = {
 
   async 'priorities of the doctor'({ open, file, found, check, shot }) {
     const { page, stop } = await open({ E2E_MODELS: '1' });
-    await page.setInputFiles(FOLDER, file('pasien'));
+    await openFolder(page, file('pasien'));
     await screened(page);
     check('the first order comes by itself', sameList(await listed(page), expected(found())), JSON.stringify(await listed(page)));
     check('the list says that nothing is set', (await list(page).textContent()).includes('Prioritas belum diatur dokter'));
@@ -636,14 +791,14 @@ export const flows = {
       add('catatan', 'catatan.txt');
       return data;
     }, pictures);
-    await page.dispatchEvent('.film', 'drop', { dataTransfer: dropped });
+    await page.dispatchEvent('main', 'drop', { dataTransfer: dropped });
     await screened(page);
     const text = () => list(page).textContent();
     check('two pictures, one other file', sameList(await listed(page), [1, 2]) && (await text()).includes('1 berkas lain'), await text());
 
     cpSync(file('pasien/sub'), file('pindah'), { recursive: true });
-    await page.setInputFiles(FOLDER, file('pindah'));
-    await page.waitForSelector('text=10 foto');
+    await openFolder(page, file('pindah'));
+    await page.waitForSelector('.cases >> text=10 foto');
     renameSync(file('pindah/rahasia_40.png'), file('disembunyikan.png'));
     await screened(page);
     const last = await caseRow(page, 10).textContent();
@@ -659,7 +814,7 @@ export const flows = {
   async 'the service dies while it screens'({ open, inApp, servicesLeft, file, check, shot, killServices }) {
     if (!inApp) return;
     const { page, stop } = await open({ E2E_MODELS: '1' });
-    await page.setInputFiles(FOLDER, file('pasien'));
+    await openFolder(page, file('pasien'));
     await caseRow(page, 5).getByText(/AI 0,|Diperiksa AI/).waitFor();
     killServices();
     await page.waitForSelector('text=Menunggu layanan');
@@ -684,7 +839,7 @@ export const flows = {
       all.sort((a, b) => a - b);
       return { worst: Math.round(all.at(-1)), typical: Math.round(all[all.length >> 1]), slow: all.filter((g) => g > 100).length, frames: all.length };
     };
-    await page.setInputFiles(FOLDER, file('banyak'));
+    await openFolder(page, file('banyak'));
     await caseRow(page, 500).waitFor({ state: 'attached' });
     console.log('      the list appears', await gaps());
     const time = async (name, work) => {
@@ -733,7 +888,7 @@ export const flows = {
       ['1280x720 at 125%', { width: 1024, height: 560 }, 1.25],
     ]) {
       const { page, stop } = await open({ E2E_MODELS: '1' }, size, scale);
-      await page.setInputFiles(FOLDER, file('pasien'));
+      await openFolder(page, file('pasien'));
       await screened(page);
       await caseRow(page, 23).click();
       await caseOpen(page, 23);

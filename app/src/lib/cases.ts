@@ -1,11 +1,11 @@
 /** One picture of a batch, and the order in which the list shows them. No side effects. */
 import type { DetectorOutput, Label, Level, Levels, Review } from './contracts';
+import type { Source } from './files';
 
 export interface Case {
   /** Its place in the file order, from 1. Also its name on screen: file names can identify a patient. */
   readonly number: number;
-  readonly file: File;
-  readonly path: string;
+  readonly source: Source;
   readonly state: 'waiting' | 'checking' | 'done' | 'failed';
   /** Why it failed. */
   readonly problem: string;

@@ -164,7 +164,7 @@
             <span class="place">{place}</span>
           </span>
           {#if needsCheck(c) && summary}<span class="why" title={check}><Icon name="warn" size={14} /> <span>{check}</span></span>{/if}
-          {#if names}<span class="path">{c.path}</span>{/if}
+          {#if names}<span class="path">{c.source.path}</span>{/if}
         </button>
       </li>
     {:else}

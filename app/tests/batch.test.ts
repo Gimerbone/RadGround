@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Batch } from '../src/lib/batch.svelte';
 import { ServiceError, type ServiceClient } from '../src/lib/client';
 import type { DetectorOutput, Priorities, PrioritiesInput, Review, Study } from '../src/lib/contracts';
+import { sourceOf } from '../src/lib/files';
 import { PriorityBook } from '../src/lib/priorities.svelte';
 import python from './fixtures/contracts.json';
 
@@ -53,7 +54,7 @@ function setup(count = 4, detector: string | null = 'd1') {
   const priorities = new PriorityBook(client);
   const batch = new Batch({ client, restart, priorities });
   const names = Array.from({ length: count }, (_, i) => `${i + 1}.png`);
-  const start = () => batch.start(names.map((name) => ({ file: new File(['x'], name), path: name })), 0);
+  const start = () => batch.start(names.map((name) => sourceOf({ file: new File(['x'], name), path: name })), 0);
   const states = () => batch.cases.map((c) => c.state);
   return { batch, service, restart, priorities, start, states, first: service.current!, makeClient };
 }
@@ -139,7 +140,7 @@ describe('screening', () => {
     first.detect.mockReturnValueOnce(slow.promise);
     start();
     await settle();
-    batch.start([{ file: new File(['x'], 'neu.png'), path: 'neu.png' }], 2);
+    batch.start([sourceOf({ file: new File(['x'], 'neu.png'), path: 'neu.png' })], 2);
     slow.open({ ...base, findings: [] });
     await settle();
     expect(batch.cases).toHaveLength(1);

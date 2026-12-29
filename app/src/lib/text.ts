@@ -98,10 +98,18 @@ export function caseText(c: Case, levels: Levels): CaseText {
 
 const timeOfDay = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
 const dayAndTime = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const wholeDay = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function whenText(iso: string, now = new Date()): string {
   const time = new Date(iso);
   return (time.toDateString() === now.toDateString() ? timeOfDay : dayAndTime).format(time);
+}
+
+/** For files, which may be years old. */
+export function dateText(time: number, now = new Date()): string {
+  const date = new Date(time);
+  if (date.toDateString() === now.toDateString()) return `Hari ini ${timeOfDay.format(date)}`;
+  return (date.getFullYear() === now.getFullYear() ? dayAndTime : wholeDay).format(date);
 }
 
 /**
@@ -142,6 +150,7 @@ export const EXAMPLE_QUESTIONS = [
 
 export const SHORTCUTS: [string, string][] = [
   ['Buka berkas', 'Ctrl O'],
+  ['Cari berkas di beranda', 'Ctrl F'],
   ['Simpan draf', 'Ctrl S'],
   ['Urungkan, ulangi', 'Ctrl Z, Ctrl Y'],
   ['Pilih dan ubah kotak', 'V'],

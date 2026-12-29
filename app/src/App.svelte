@@ -1,7 +1,10 @@
 <script lang="ts">
+  import { isTauri } from '@tauri-apps/api/core';
+  import { tick } from 'svelte';
   import AskPanel from './components/AskPanel.svelte';
   import DetailsDrawer from './components/DetailsDrawer.svelte';
   import FindingsPanel from './components/FindingsPanel.svelte';
+  import Home from './components/Home.svelte';
   import CaseList from './components/CaseList.svelte';
   import Icon from './components/Icon.svelte';
   import PrioritiesDialog from './components/PrioritiesDialog.svelte';
@@ -13,18 +16,21 @@
   import Viewer, { type Tool } from './components/Viewer.svelte';
   import { DISCLAIMER } from './lib/contracts';
   import { CLOSE_EVENT, desktop } from './lib/desktop';
+  import { disk } from './lib/disk';
   import { NEUTRAL, type Display } from './lib/display';
   import { moveBox } from './lib/edit';
-  import { fromDrop, fromPicker } from './lib/files';
+  import { fromDrop, fromPicker, siftToOpen, type Found } from './lib/files';
   import { answerBoxes, PENDING_KEY, reviewBoxes } from './lib/film';
   import { KIND_TEXT } from './lib/text';
   import { Workspace } from './lib/workspace.svelte';
 
-  const ws = new Workspace(desktop);
+  const ws = new Workspace(desktop, undefined, isTauri() ? disk : null);
   void ws.connect();
+  void ws.shelf.load();
 
   let picker: HTMLInputElement;
   let folderPicker: HTMLInputElement;
+  let home = $state<ReturnType<typeof Home>>();
   let viewer = $state<ReturnType<typeof Viewer>>();
   let tool = $state<Tool>('select');
   let display = $state.raw<Display>(NEUTRAL);
@@ -47,7 +53,8 @@
   );
   const { batch } = ws;
   /** Several pictures were opened. The one on screen may still be another. */
-  const showsList = $derived(batch.active && listed);
+  const showsHome = $derived(ws.home || !ws.busyWithPictures);
+  const showsList = $derived(batch.active && listed && !showsHome);
   const openCase = $derived(batch.find(batch.open));
   /** Picked while the service was starting. */
   const queued = $derived(ws.queued !== null && ws.service.kind === 'starting');
@@ -66,15 +73,38 @@
 
   const restart = () => void ws.connect(true);
 
-  function onpick(event: Event & { currentTarget: HTMLInputElement }) {
-    const sources = fromPicker(event.currentTarget.files ?? []);
-    event.currentTarget.value = ''; // so the same file can be picked again
-    if (sources.length) openAll(sources);
+  async function chooseFiles() {
+    if (!ws.shelf.hasDialogs) return picker.click();
+    const found = await ws.shelf.chooseFiles();
+    if (found) openAll(found);
   }
 
-  function openAll(sources: Parameters<typeof ws.openFiles>[0]) {
+  /** Its files are shown first. The doctor opens one, or all of them. */
+  async function chooseFolder() {
+    if (!ws.shelf.hasDialogs) return folderPicker.click();
+    if (await ws.shelf.chooseFolder()) ws.home = true;
+  }
+
+  /** The browser's dialogs, for the page without its window. */
+  function onpick(event: Event & { currentTarget: HTMLInputElement }) {
+    const { currentTarget: input } = event;
+    const files = fromPicker(input.files ?? []);
+    input.value = ''; // so the same file can be picked again
+    if (!files.length) return;
+    if (input === picker) return openAll(siftToOpen(files));
+    ws.home = true;
+    void ws.shelf.showFolder(files);
+  }
+
+  function openAll(found: Found | Promise<Found>) {
     listed = true;
-    void ws.openFiles(sources);
+    void ws.openFiles(found);
+  }
+
+  async function searchFiles() {
+    ws.home = true;
+    await tick();
+    home?.focusSearch();
   }
 
   /** From the case that is on its way, so that pressing the key twice goes two further. */
@@ -129,17 +159,23 @@
   function onkeydown(event: KeyboardEvent) {
     const key = event.key.toLowerCase();
     if (event.ctrlKey && !event.altKey) {
-      if (dialogOpen && key !== 'o' && key !== 's') return;
+      if (dialogOpen && !['o', 's', 'f'].includes(key)) return;
       const typing = isTextField(event.target);
       const redo = key === 'y' || (key === 'z' && event.shiftKey);
-      if (key === 'o') dialogOpen || (event.shiftKey ? folderPicker : picker).click();
-      else if (key === 's') dialogOpen || saveDraft();
-      else if ((key === 'z' || key === 'y') && !typing && current && !showsAnswer) redo ? ws.redo() : ws.undo();
+      if (key === 'o') dialogOpen || void (event.shiftKey ? chooseFolder() : chooseFiles());
+      else if (key === 'f') dialogOpen || void searchFiles();
+      else if (key === 's') dialogOpen || showsHome || saveDraft();
+      else if ((key === 'z' || key === 'y') && !typing && current && !showsAnswer && !showsHome) redo ? ws.redo() : ws.undo();
       else return;
       event.preventDefault();
       return;
     }
-    if (event.altKey || event.metaKey || dialogOpen || !(current || batch.active)) return;
+    if (event.altKey || event.metaKey || dialogOpen || !ws.busyWithPictures) return;
+    if (showsHome) {
+      // Nothing that changes the picture, which is out of sight.
+      if (key === 'escape') ws.home = false;
+      return;
+    }
     if (isTextField(event.target)) {
       if (key === 'escape') (event.target as HTMLElement).blur();
       return;
@@ -175,7 +211,7 @@
   function ondrop(event: DragEvent) {
     event.preventDefault(); // otherwise the window would navigate to the dropped file
     dropping = false;
-    if (event.dataTransfer?.files.length && !dialogOpen) openAll(fromDrop(event.dataTransfer));
+    if (event.dataTransfer?.files.length && !dialogOpen) openAll(fromDrop(event.dataTransfer).then(siftToOpen));
   }
 
   // For a reload. Closing the window is handled with main.rs, see CLOSE_EVENT.
@@ -215,21 +251,41 @@
   <input class="sr folder" type="file" webkitdirectory bind:this={folderPicker} onchange={onpick} tabindex="-1" aria-hidden="true" />
 
   <header>
-    <button type="button" class="plain" onclick={() => picker.click()} data-tip="Buka berkas" data-key="Ctrl O" data-side="below-start">
-      <Icon name="open" /> Buka
-    </button>
     <button
       type="button"
       class="icon plain"
-      aria-label="Buka folder"
-      onclick={() => folderPicker.click()}
-      data-tip="Buka folder"
-      data-key="Ctrl Shift O"
+      aria-label="Beranda"
+      aria-pressed={showsHome}
+      disabled={!ws.busyWithPictures}
+      onclick={() => (ws.home = !ws.home)}
+      data-tip="Beranda"
+      data-key=""
       data-side="below-start"
     >
-      <Icon name="folder" />
+      <Icon name="home" />
     </button>
-    {#if batch.active}
+    {#if !showsHome}
+      <button type="button" class="plain" onclick={chooseFiles} data-tip="Buka berkas" data-key="Ctrl O" data-side="below-start">
+        <Icon name="open" /> Buka
+      </button>
+      <button
+        type="button"
+        class="icon plain"
+        aria-label="Buka folder"
+        onclick={chooseFolder}
+        data-tip="Buka folder"
+        data-key="Ctrl Shift O"
+        data-side="below-start"
+      >
+        <Icon name="folder" />
+      </button>
+    {/if}
+    {#if showsHome && ws.busyWithPictures}
+      <button type="button" onclick={() => (ws.home = false)} data-tip="Kembali" data-key="Esc" data-side="below-start">
+        <Icon name="previous" /> {current ? 'Kembali ke foto' : 'Kembali ke daftar'}
+      </button>
+    {/if}
+    {#if batch.active && !showsHome}
       <button
         type="button"
         class="plain"
@@ -266,7 +322,7 @@
         <Icon name="next" />
       </button>
     {/if}
-    {#if current}
+    {#if current && !showsHome}
       <!-- Not the file name: it often holds the patient's name. It is in the details. -->
       <p>
         {#if ws.demo}<strong class="demo">Demo: gambar dan temuan buatan</strong>{:else}
@@ -281,7 +337,7 @@
       <span role="alert" class="stopped" title={ws.service.message}><Icon name="warn" size={16} /> Layanan tidak berjalan</span>
       <button type="button" onclick={restart}>Coba lagi</button>
     {/if}
-    {#if current}
+    {#if current && !showsHome}
       <button
         type="button"
         class="plain"
@@ -299,137 +355,138 @@
     </button>
   </header>
 
+  {#snippet notes()}
+    {#if ws.problem}
+      <div class="over"><ProblemNote problem={ws.problem} onrestart={restart} onclose={() => (ws.problem = null)} /></div>
+    {/if}
+    {#if dropping}<div class="drop">Lepaskan untuk membuka</div>{/if}
+  {/snippet}
+
   <main>
-    {#if showsList}<CaseList {ws} onpriorities={() => (priorities = true)} onrestart={restart} />{/if}
-    {#if current}
-      <ToolRail
-        {tool}
-        disabled={false}
-        editable={!showsAnswer}
-        canUndo={ws.history.past.length > 0 && !showsAnswer}
-        canRedo={ws.history.future.length > 0 && !showsAnswer}
-        invert={display.invert}
-        originals={originals && !showsAnswer}
-        hasAi={ws.ai !== null && !showsAnswer}
-        ontool={(next) => (next === 'draw' ? startDrawing() : (tool = next))}
-        onundo={ws.undo}
-        onredo={ws.redo}
-        onzoom={(factor) => viewer?.zoomBy(factor)}
-        onfit={() => viewer?.fit()}
-        onactual={() => viewer?.actualSize()}
-        oninvert={() => (display = { ...display, invert: !display.invert })}
-        onoriginals={() => (originals = !originals)}
-      />
-    {/if}
-
-    <div class="film">
-      {#if current}
-        {#key current.url}
-          <Viewer
-            bind:this={viewer}
-            image={{ url: current.url, width: current.study.width, height: current.study.height }}
-            midline={ws.midline}
-            {boxes}
-            editable={!showsAnswer}
-            selected={ws.pending && !showsAnswer ? PENDING_KEY : ws.selected}
-            bind:hovered={ws.hovered}
-            {tool}
-            bind:display
-            bind:zoom
-            onselect={(key) => key !== PENDING_KEY && !showsAnswer && ws.select(key)}
-            onpreview={(preview) => (ws.preview = preview?.id === PENDING_KEY ? null : preview)}
-            onchange={(key, box) => (key === PENDING_KEY ? (ws.pending = box) : ws.change(key, { box }))}
-            ondraw={placePending}
-          />
-        {/key}
-      {:else}
-        <div class="empty">
-          {#if ws.gathering}
-            <h1>Membaca daftar berkas</h1>
-            <progress aria-label="Membaca daftar berkas"></progress>
-          {:else if ws.opening || queued}
-            <h1>Membuka foto</h1>
-            <p>{queued ? 'Menunggu layanan siap.' : 'Membaca berkas.'}</p>
-            <progress aria-label="Membuka foto"></progress>
-          {:else if ws.service.kind === 'starting'}
-            <h1>Menyiapkan layanan</h1>
-            <p>Biasanya beberapa detik. Layanan ini berjalan di komputer Anda saja.</p>
-            <progress aria-label="Menyiapkan layanan"></progress>
-          {:else if ws.service.kind === 'failed'}
-            <h1>Layanan tidak berjalan</h1>
-            <p role="alert">{ws.service.message}</p>
-            <button type="button" class="primary" onclick={restart}>Coba lagi</button>
-            {#if ws.service.detail}<details><summary>Rincian teknis</summary><pre>{ws.service.detail}</pre></details>{/if}
-          {:else if openCase}
-            <h1>Foto {openCase.number} perlu dicek manual</h1>
-            <p role="alert">{openCase.problem}</p>
-            <button type="button" onclick={() => ws.openCase(openCase.number)}>Coba buka lagi</button>
-          {:else if batch.active}
-            <h1>{batch.cases.length} foto siap ditinjau</h1>
-            <p>
-              Pilih foto dari daftar.
-              {#if batch.hasDetector && batch.run === 'done'}AI sudah memeriksa semuanya.
-              {:else if batch.hasDetector}AI memeriksa satu per satu di latar belakang, dan foto yang Anda buka selalu didahulukan.{/if}
-            </p>
-            <button type="button" class="primary" onclick={() => step(1)}>Buka foto teratas</button>
-          {:else}
-            <h1>Buka foto rontgen dada</h1>
-            <p>Letakkan berkas DICOM, PNG, atau JPEG di sini, atau satu folder untuk banyak pasien. Foto harus tampak depan (PA atau AP).</p>
-            <div class="choices">
-              <button type="button" class="primary" onclick={() => picker.click()}>Pilih berkas</button>
-              <button type="button" onclick={() => folderPicker.click()}>Pilih folder</button>
-            </div>
-          {/if}
-        </div>
-      {/if}
-      {#if current && (ws.opening || queued)}<p class="busy" role="status">Membuka foto</p>{/if}
-      {#if ws.problem}
-        <div class="over"><ProblemNote problem={ws.problem} onrestart={restart} onclose={() => (ws.problem = null)} /></div>
-      {/if}
-      {#if dropping}<div class="drop">Lepaskan untuk membuka</div>{/if}
-    </div>
-
-    {#if current}
-      <div class="panel">
-        <div class="tabs" role="tablist" tabindex="-1" onkeydown={switchTab}>
-          {#each [['findings', 'Temuan'], ['ask', 'Tanya jawab']] as const as [id, name] (id)}
-            <button
-              type="button"
-              role="tab"
-              id="tab-{id}"
-              aria-selected={tab === id}
-              aria-controls="panel"
-              tabindex={tab === id ? 0 : -1}
-              onclick={() => (tab = id)}>{name}</button
-            >
-          {/each}
-        </div>
-        <div class="content" id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
-          {#if tab === 'findings'}
-            <FindingsPanel
-              {ws}
-              drawing={tool === 'draw'}
-              onadd={startDrawing}
-              onaddmiddle={() => viewer && placePending(viewer.middleBox())}
-              onreveal={(box) => viewer?.reveal(box)}
-              onrestart={restart}
-            />
-          {:else}
-            <AskPanel {ws} onrestart={restart} />
-          {/if}
-        </div>
-        <SaveBar {ws} onfinish={() => (finishing = true)} onrestart={restart} />
+    {#if showsHome}
+      <div class="start">
+        <Home bind:this={home} {ws} onfiles={chooseFiles} onfolder={chooseFolder} onrestart={restart} />
+        {@render notes()}
       </div>
-    {/if}
+    {:else}
+      {#if showsList}<CaseList {ws} onpriorities={() => (priorities = true)} onrestart={restart} />{/if}
+      {#if current}
+        <ToolRail
+          {tool}
+          disabled={false}
+          editable={!showsAnswer}
+          canUndo={ws.history.past.length > 0 && !showsAnswer}
+          canRedo={ws.history.future.length > 0 && !showsAnswer}
+          invert={display.invert}
+          originals={originals && !showsAnswer}
+          hasAi={ws.ai !== null && !showsAnswer}
+          ontool={(next) => (next === 'draw' ? startDrawing() : (tool = next))}
+          onundo={ws.undo}
+          onredo={ws.redo}
+          onzoom={(factor) => viewer?.zoomBy(factor)}
+          onfit={() => viewer?.fit()}
+          onactual={() => viewer?.actualSize()}
+          oninvert={() => (display = { ...display, invert: !display.invert })}
+          onoriginals={() => (originals = !originals)}
+        />
+      {/if}
 
-    {#if details && current}
-      <DetailsDrawer {current} onclose={() => (details = false)} />
+      <div class="film">
+        {#if current}
+          {#key current.url}
+            <Viewer
+              bind:this={viewer}
+              image={{ url: current.url, width: current.study.width, height: current.study.height }}
+              midline={ws.midline}
+              {boxes}
+              editable={!showsAnswer}
+              selected={ws.pending && !showsAnswer ? PENDING_KEY : ws.selected}
+              bind:hovered={ws.hovered}
+              {tool}
+              bind:display
+              bind:zoom
+              onselect={(key) => key !== PENDING_KEY && !showsAnswer && ws.select(key)}
+              onpreview={(preview) => (ws.preview = preview?.id === PENDING_KEY ? null : preview)}
+              onchange={(key, box) => (key === PENDING_KEY ? (ws.pending = box) : ws.change(key, { box }))}
+              ondraw={placePending}
+            />
+          {/key}
+        {:else}
+          <div class="empty">
+            {#if ws.opening || queued}
+              <h1>Membuka foto</h1>
+              <p>{queued ? 'Menunggu layanan siap.' : 'Membaca berkas.'}</p>
+              <progress aria-label="Membuka foto"></progress>
+            {:else if ws.service.kind === 'starting'}
+              <h1>Menyiapkan layanan</h1>
+              <p>Biasanya beberapa detik. Layanan ini berjalan di komputer Anda saja.</p>
+              <progress aria-label="Menyiapkan layanan"></progress>
+            {:else if ws.service.kind === 'failed'}
+              <h1>Layanan tidak berjalan</h1>
+              <p role="alert">{ws.service.message}</p>
+              <button type="button" class="primary" onclick={restart}>Coba lagi</button>
+              {#if ws.service.detail}<details><summary>Rincian teknis</summary><pre>{ws.service.detail}</pre></details>{/if}
+            {:else if openCase}
+              <h1>Foto {openCase.number} perlu dicek manual</h1>
+              <p role="alert">{openCase.problem}</p>
+              <button type="button" onclick={() => ws.openCase(openCase.number)}>Coba buka lagi</button>
+            {:else}
+              <h1>{batch.cases.length} foto siap ditinjau</h1>
+              <p>
+                Pilih foto dari daftar.
+                {#if batch.hasDetector && batch.run === 'done'}AI sudah memeriksa semuanya.
+                {:else if batch.hasDetector}AI memeriksa satu per satu di latar belakang, dan foto yang Anda buka selalu didahulukan.{/if}
+              </p>
+              <button type="button" class="primary" onclick={() => step(1)}>Buka foto teratas</button>
+            {/if}
+          </div>
+        {/if}
+        {#if current && (ws.opening || queued)}<p class="busy" role="status">Membuka foto</p>{/if}
+        {@render notes()}
+      </div>
+
+      {#if current}
+        <div class="panel">
+          <div class="tabs" role="tablist" tabindex="-1" onkeydown={switchTab}>
+            {#each [['findings', 'Temuan'], ['ask', 'Tanya jawab']] as const as [id, name] (id)}
+              <button
+                type="button"
+                role="tab"
+                id="tab-{id}"
+                aria-selected={tab === id}
+                aria-controls="panel"
+                tabindex={tab === id ? 0 : -1}
+                onclick={() => (tab = id)}>{name}</button
+              >
+            {/each}
+          </div>
+          <div class="content" id="panel" role="tabpanel" aria-labelledby="tab-{tab}">
+            {#if tab === 'findings'}
+              <FindingsPanel
+                {ws}
+                drawing={tool === 'draw'}
+                onadd={startDrawing}
+                onaddmiddle={() => viewer && placePending(viewer.middleBox())}
+                onreveal={(box) => viewer?.reveal(box)}
+                onrestart={restart}
+              />
+            {:else}
+              <AskPanel {ws} onrestart={restart} />
+            {/if}
+          </div>
+          <SaveBar {ws} onfinish={() => (finishing = true)} onrestart={restart} />
+        </div>
+      {/if}
+
+      {#if details && current}
+        <DetailsDrawer {current} onclose={() => (details = false)} />
+      {/if}
     {/if}
   </main>
 
   <footer>
     <span>{DISCLAIMER}</span>
-    {#if current}
+    {#if current && !showsHome}
       {#if showsAnswer}<span>Kotak pada foto: temuan AI untuk jawaban ini</span>{/if}
       <span class="zoom">Zum {zoom}%</span>
     {/if}
@@ -511,6 +568,11 @@
   main > :global(.rail) {
     grid-column: tools;
   }
+  .start {
+    grid-column: 1 / -1;
+    position: relative;
+    min-height: 0;
+  }
   .film {
     grid-column: film;
     position: relative;
@@ -569,10 +631,6 @@
     margin: 10px 0 20px;
     color: var(--soft);
     font-size: 16px;
-  }
-  .choices {
-    display: flex;
-    gap: 8px;
   }
   .empty progress {
     max-width: 320px;

@@ -41,7 +41,10 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 34 | The text part of the grounding model stays frozen. Half of the training questions name all 14 findings, a quarter one finding, a quarter a finding with a place | 14 fixed names are too little to train a language model on. Questions about absent findings teach it to draw nothing |
 | 35 | Two faults of transformers 5.27.1 are corrected in `cxr/detector/model.py` instead of changing the library version | See `grounding.md`. Both have a test, so an update of the library shows whether they are still needed |
 | 36 | The automatic stop is proven on a small pod without a card, and the training pod uses its own disk instead of a network volume | See `runpod.md`. The A40 is scarce, and a stop could lose it |
-| 37 | The paid training is on hold. The untrained grounding model was measured first | The owner's request on 29 December 2026. Result in `grounding.md`: practically zero, below a blind guess |
+| 37 | The paid training was on hold until the untrained grounding model was measured | The owner's request on 29 December 2026. Result in `grounding.md`: practically zero, below a blind guess |
+| 38 | The training runs on an RTX 4090, 10 epochs per fold instead of 12, in full precision | The owner said "start the training" on 29 December 2026. The A40 was gone. Ten epochs keep the cost near the estimate given to the owner. Rounding makes the learning direction less exact and saves only 8% |
+| 39 | The app keeps the paths of the last 20 pictures and of the chosen folder on this computer | Needed for the home screen that the owner asked for on 29 December 2026. File names may hold patient names, so nothing else is stored and the doctor can empty the list. The review screen still hides names |
+| 40 | Choosing a folder shows its files first. "Tinjau N foto" opens them all as a list | Before, the AI started on the whole folder at once |
 
 ## Owner's answers
 
