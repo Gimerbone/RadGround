@@ -56,14 +56,15 @@ Images where at least 2 of 3 radiologists marked the finding:
 
 ## Next: Phase 2, changed on 29 December 2026
 
-**The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Plan, reasons and measurements: `grounding.md`. Nothing is switched yet.
+**The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Reasons, measurements and training recipe: `grounding.md`.
 
-1. Free: switch the training code, calibration and service to the grounding model, then train 2 folds on the owner's RTX 3050. Roughly 1.5 h per pass at 800 px, so about 18 h for 12 passes, over several nights. The long run starts only on the owner's word.
-2. Then: `cxr.detector.release fold0` for calibration and threshold on `vqa_val`. The connection to the app is finished.
-3. Paid: show balance, plan and prices, wait for one yes, then create `cxr-` resources only.
+1. **Done, free:** training, calibration and the service use the grounding model. The learning check and its result are in `grounding.md`.
+2. **Ready, paid, waits for the owner's yes:** both folds on RunPod. Steps, safety and what is uploaded: `runpod.md`.
+3. Then, free: `cxr.detector.release fold0 fold1` for calibration and threshold on `vqa_val`, and **Cari di foto** in the app.
+4. MedGemma: the owner asks a senior for a model already trained on Indo-CXR-VQA. Otherwise the untrained model, or more credit.
 
 The RunPod secret `hf_token` exists. The owner still has to accept the MedGemma terms on Hugging Face if that has not been done.
 
 ## Not started
 
-The switch to the grounding model, its long training, MedGemma runs, calibration on real results and the RunPod scripts.
+The long training, calibration on real results, "Cari di foto" and MedGemma.

@@ -47,14 +47,19 @@ def questions(items: Sequence[Item], seed: int = 0) -> list[tuple[int, int, str 
 
 
 def best_boxes(
-    model: nn.Module, items: Sequence[Item], asked: Sequence, side: int, device: torch.device
+    model: nn.Module,
+    items: Sequence[Item],
+    asked: Sequence,
+    side: int,
+    device: torch.device,
+    size: int = 4,
 ) -> list[tuple[float, tuple | None]]:
     """Score and box of the best answer to every question."""
     pictures: dict[int, np.ndarray] = {}
     result: list = [(0.0, None)] * len(asked)
     order = sorted(range(len(asked)), key=lambda q: asked[q][0])
-    for start in range(0, len(order), 4):
-        part = order[start : start + 4]
+    for start in range(0, len(order), size):
+        part = order[start : start + size]
         need = {asked[q][0] for q in part}
         pictures = {n: pictures.get(n, None) for n in need}
         for n in need:
@@ -66,7 +71,8 @@ def best_boxes(
             batch.append(
                 Sample(items[n], pictures[n], (phrase(FINDINGS[finding], where),), None, None)
             )
-        for q, found in zip(part, locate(model, batch, device, 0.0, 1), strict=True):
+        # Ten, because a box without any area is left out.
+        for q, found in zip(part, locate(model, batch, device, 0.0, 10), strict=True):
             if found:
                 result[q] = found[0][1:]
     return result

@@ -15,3 +15,5 @@ Secure Cloud prices and stock at that moment:
 | RTX A6000, 48 GB | 0.69 | 6.7 | low: EU-SE-1 only |
 
 Standard network volume: USD 0.09 per GB per month, so 50 GB is USD 4.50 and 25 GB is USD 2.25.
+
+**29 December 2026, read-only:** balance USD 6.59, no pods, no volumes. A40 USD 0.59 per hour, stock low (CA-MTL-1, EU-SE-1). A5000 out of stock. Nothing spent.

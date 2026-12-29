@@ -1,6 +1,6 @@
 # CXR assistant (Viskom VG-CXR)
 
-Research prototype. A visual grounding model decides **where** (planned, see [docs/grounding.md](docs/grounding.md)), MedGemma explains in Indonesian, and plain code checks that the two agree.
+Research prototype. A visual grounding model decides **where** (see [docs/grounding.md](docs/grounding.md); not trained yet), MedGemma explains in Indonesian, and plain code checks that the two agree.
 Not for diagnosis.
 
 - Plan: [docs/HANDOFF.md](docs/HANDOFF.md)

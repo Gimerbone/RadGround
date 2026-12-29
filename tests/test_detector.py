@@ -17,6 +17,7 @@ from transformers import BertTokenizer, MMGroundingDinoConfig  # noqa: E402
 from transformers import MMGroundingDinoForObjectDetection as Grounding  # noqa: E402
 
 from cxr.detector.asked import best_boxes, questions, summarise  # noqa: E402
+from cxr.detector.baseline import blind, usual_places  # noqa: E402
 from cxr.detector.model import (  # noqa: E402
     load_folder,
     loss_of,
@@ -265,6 +266,20 @@ def test_asking_one_finding_at_a_time(items):
     torch.manual_seed(0)
     got = best_boxes(tiny(), items, asked[:9], 128, CPU)
     assert len(got) == 9 and all(box is None or len(box) == 4 for _, box in got)
+
+
+def test_the_blind_guess_draws_the_usual_place():
+    def one(name, x, width=100):
+        box = (x * width, 10.0, (x + 0.2) * width, 30.0)
+        where = (("kanan", "atas"),)
+        return Item(name, None, width, 100, (3,), (box,), False, where, ((3, *where[0]),))
+
+    train = [one("a", 0.1), one("b", 0.12), one("c", 0.7)]
+    often, place = usual_places(train)[3]
+    assert often == 1 and place[0] < 0.2  # the place of two of the three
+    val = [one("d", 0.1, width=200), one("e", 0.7)]
+    result = blind(train, val, questions(val))
+    assert result["asked"]["best_box_right_at_iou_0.5"] == 0.5
 
 
 def test_learning_rate():

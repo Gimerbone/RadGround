@@ -37,6 +37,10 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 30 | A visual grounding model (MM Grounding DINO Tiny) replaces the RT-DETRv2 detector. Plan in `grounding.md` | The owner said on 29 December 2026 that the app is required to use one. RT-DETRv2 takes no text, so it is not one. Items 17, 24, 26 and 27 stay; the times in 20 no longer apply |
 | 31 | MedGemma still writes no coordinates | Fine-tuned MedGemma found 9% of the boxes in the VinDr-CXR-VQA paper. Two separate models also make a disagreement visible |
 | 32 | The app will search only for the 14 trained findings | For any other word the boxes are untested, but would look just as sure |
+| 33 | The grounding model trains on RunPod, not on the laptop | The owner's choice on 29 December 2026. MedGemma waits for the senior's answer |
+| 34 | The text part of the grounding model stays frozen. Half of the training questions name all 14 findings, a quarter one finding, a quarter a finding with a place | 14 fixed names are too little to train a language model on. Questions about absent findings teach it to draw nothing |
+| 35 | Two faults of transformers 5.27.1 are corrected in `cxr/detector/model.py` instead of changing the library version | See `grounding.md`. Both have a test, so an update of the library shows whether they are still needed |
+| 36 | The automatic stop is proven on a small pod without a card, and the training pod uses its own disk instead of a network volume | See `runpod.md`. The A40 is scarce, and a stop could lose it |
 
 ## Owner's answers
 

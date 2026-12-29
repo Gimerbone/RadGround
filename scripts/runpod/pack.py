@@ -28,9 +28,9 @@ def pack(data: Path, out: Path) -> dict:
     if set(ids) & set(read("splits/vqa_test.json")):
         raise SystemExit("a test image is in a training or validation list")
     small = {f"splits/{n}.json": part for n, part in splits.items()}
-    small |= {f: {i: read(f)[i] for i in ids} for f in ("truth.json", "sizes.json")}
-    middles = read("midlines.json")
-    small["midlines.json"] = {i: middles[i] for i in ids}
+    for name in ("truth.json", "sizes.json", "midlines.json"):
+        everything = read(name)
+        small[name] = {i: everything[i] for i in ids}
     out.mkdir(parents=True, exist_ok=True)
     with tarfile.open(out / "data.tar", "w") as tar:
         for name, value in small.items():

@@ -2,7 +2,7 @@
 
 29 December 2026. The owner said the app is required to use a visual grounding model. This page replaces the detector part of `HANDOFF.md` (D1, D2 and "Phase 2"). Everything else there still holds.
 
-**State: plan only.** No code has been changed and no model has been downloaded or trained.
+**State:** training, calibration and the service use the new model, tested on synthetic pictures and on a few training pictures. The long training has not started; it will run on RunPod (`runpod.md`).
 
 ## What changes
 
@@ -36,23 +36,38 @@ Sources: [VICCA, table 5](https://arxiv.org/html/2501.17726v1), [RadVLM, table 4
 
 ## Measured on the owner's laptop
 
-Random weights and made-up pictures, one picture per step, text encoder frozen, layers recomputed instead of stored. **Only 4 to 7 timed steps each, so treat the times as rough.**
+The real model on training pictures, 56 timed pictures per size, one per step, text part frozen, layers recomputed instead of stored (`--batch 1 --recompute`).
 
 | Picture size | Training memory | Training, per picture | One pass over both folds (5,174 pictures) | Answer |
 |---|---|---|---|---|
-| 800 px | 2.7 GB | 1.0 s | about 1.5 h | 0.29 s, 1.9 GB |
-| 1,024 px | 3.4 GB | 1.6 s | about 2.3 h | 0.46 s, 2.3 GB |
+| 800 px | 2.8 GB | 1.16 s | about 1.7 h | 0.34 s, 2.4 GB |
+| 1,024 px | 3.7 GB | 1.78 s | about 2.6 h | 0.53 s, 3.1 GB |
 
-Without recomputing, it runs out of memory. Twelve passes at 800 px would take about 18 h, against 6.5 h for RT-DETRv2. The number of passes needed is not known. Training can stop and continue, so it can be spread over nights.
+Twelve passes would take about 20 h (800 px) or 31 h (1,024 px) on the laptop. The owner chose RunPod for this.
+
+Rounded numbers (bfloat16) are good enough: the same weights gave mAP50 0.247 rounded and 0.246 in full precision, and the boxes moved by half a pixel of 640 (median).
+
+## Learning check
+
+Can the complete recipe (varied pictures, mixed questions) master a few pictures at all? Judged on the same training pictures, so this shows that the code works, **not** how good the model is.
+
+| Check | Updates | mAP50 | Asked for one finding: best box right |
+|---|---|---|---|
+| 12 pictures, 640 px | 192 | 0.17 | 4 of 14 |
+| 8 pictures, 512 px, more rounds | 400 | 0.64 (mAP at IoU 0.4: 0.78) | 7 of 7 |
+
+It learns, but slowly at first. One round over a training fold is about 320 updates, so twelve rounds are about 3,800.
+
+## Two faults in transformers 5.27.1, both handled in `model.py`
+
+1. **Loss.** With more than two pictures that are asked for different things, the loss took the phrases of the wrong picture. One method is replaced; a test covers it.
+2. **Internet.** By default the library looks for compiled add-ons on huggingface.co when a model is loaded and at every change between training and answering. It had already downloaded one on the laptop. The app would have contacted the internet with every question (no picture is sent, but it must work offline). Now off; a test fails at any connection attempt.
 
 ## How it is trained
 
 1. **Text.** The model reads English, so Indonesian questions are turned into the dataset's finding names with the list in `cxr/labels.py`.
-2. **Three kinds of prompt**, all from boxes that at least 2 radiologists drew:
-   - all 14 findings, for screening and batches;
-   - one finding, for a question;
-   - a finding with a place ("pleural effusion, right lower zone"), where only the boxes in that place count.
-3. **Prompts for findings that are not there**, with no box as the right answer. Without them a grounding model tends to draw a box for whatever it is asked.
+2. **Three kinds of question**, from boxes that at least 2 radiologists drew: all 14 findings in a new order each time (half of the questions), one finding (a quarter), one finding with a place such as "right lower pleural effusion" (a quarter).
+3. **About half of the questions about one finding are for something that is not there**, with no box as the right answer. Without them a grounding model tends to draw a box for whatever it is asked. A finding that only one radiologist marked is never asked alone, and no side is asked when a box lies on the midline.
 4. Never flip pictures. Two folds, as before, so that MedGemma trains on honest boxes. `vqa_test` stays locked.
 5. The published `grounded` columns are not used: 60% pair the wrong finding with the box (`data_audit.md`, item 9).
 
@@ -73,13 +88,13 @@ On `vqa_val` only, until Phase 5:
 
 ## Order of work
 
-| Step | Where | Cost | Needs |
-|---|---|---|---|
-| 1. Download the model (692 MB) and switch training, calibration and service to it | Laptop | Free | Owner's yes to the download |
-| 2. Check that it learns on 12 training pictures, and time at least 50 steps at both sizes | Laptop | Free | |
-| 3. **Cari di foto** in the app | Laptop | Free | |
-| 4. Long training, one fold first | Laptop, over nights | Free | Owner's word |
-| 5. MedGemma as planned | RunPod | Shown first | Owner's yes |
+| Step | Where | State |
+|---|---|---|
+| 1. Switch training, calibration and service to the model | Laptop | Done |
+| 2. Check that it learns, and time it | Laptop | See above and `status.md` |
+| 3. Long training of both folds | RunPod, `runpod.md` | Waits for the owner's yes |
+| 4. Calibrate, then **Cari di foto** in the app | Laptop, free | After 3 |
+| 5. MedGemma: the senior's trained model, else the untrained one, else train it | RunPod | Waits for the owner |
 
 ## Open point
 

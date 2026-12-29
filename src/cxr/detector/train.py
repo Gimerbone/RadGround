@@ -81,12 +81,7 @@ def groups(model: nn.Module, s: Settings) -> list[dict]:
     ]
 
 
-def evaluate(model: nn.Module, items: list[Item], s: Settings, device: torch.device) -> dict:
-    images = []
-    for batch in batches(items, range(len(items)), s.side, s.batch):
-        for (item, *_), found in zip(batch, predict(model, batch, device), strict=True):
-            truth = [(FINDINGS[k], b) for k, b in zip(item.labels, item.boxes, strict=True)]
-            images.append(DetectionImage(truth, found, item.is_normal))
+def scores_of(images: list[DetectionImage]) -> dict:
     per_class = {f: average_precision(images, f) for f in FINDINGS}
     return {
         "map50": mean_ap(images, FINDINGS),
@@ -95,6 +90,15 @@ def evaluate(model: nn.Module, items: list[Item], s: Settings, device: torch.dev
         "normal_with_box_at_0.3": normal_images_with_any_box(images, 0.3),
         "ap50": {f: None if math.isnan(v) else round(v, 4) for f, v in per_class.items()},
     }
+
+
+def evaluate(model: nn.Module, items: list[Item], s: Settings, device: torch.device) -> dict:
+    images = []
+    for batch in batches(items, range(len(items)), s.side, s.batch):
+        for (item, *_), found in zip(batch, predict(model, batch, device), strict=True):
+            truth = [(FINDINGS[k], b) for k, b in zip(item.labels, item.boxes, strict=True)]
+            images.append(DetectionImage(truth, found, item.is_normal))
+    return scores_of(images)
 
 
 class Trainer:
