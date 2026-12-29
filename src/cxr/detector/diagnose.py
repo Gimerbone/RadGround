@@ -18,8 +18,8 @@ import numpy as np
 import pandas  # noqa: F401  (must be imported before torch on Windows)
 import torch
 
+from cxr.detector import kinds
 from cxr.detector.data import load_items
-from cxr.detector.model import build
 from cxr.detector.release import as_images, run
 from cxr.eval.metrics import DetectionImage, average_precision, mean_ap, sensitivity_at_fp
 from cxr.gates import ROOT, require
@@ -70,14 +70,12 @@ def summary(images: Sequence[DetectionImage]) -> dict:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("fold", choices=("fold0", "fold1"))
+    p.add_argument("fold", choices=("fold0", "fold1", "rtdetr-fold0", "rtdetr-fold1"))
     p.add_argument("--images", type=int, default=300)
     a = p.parse_args()
     require("dua_signed")
     folder, splits = ROOT / "data/detector" / a.fold, ROOT / "data/splits"
-    side = json.loads((folder / "history.json").read_text())["settings"]["side"]
-    model = build()
-    model.load_state_dict(torch.load(folder / "best.pt", map_location="cpu", weights_only=True))
+    side, model = kinds.settings_of(folder)["side"], kinds.trained(folder)
     model.to("cuda")
     report = {}
     for name, split in (("seen", f"det_fold_{a.fold[-1]}"), ("unseen", "vqa_val")):

@@ -4,6 +4,9 @@
 
 mAP asks for all 14 findings at once. This asks for one at a time, also for findings that are not
 there and for a place, and writes ``asked.json`` next to the fold. Prints totals only.
+
+A model that reads no text (RT-DETRv2) answers with its best box of that finding. It cannot be
+asked for a place.
 """
 
 from __future__ import annotations
@@ -20,8 +23,8 @@ import torch
 from sklearn.metrics import roc_auc_score
 from torch import nn
 
-from cxr.detector.data import Item, Sample, prepare
-from cxr.detector.model import build, locate
+from cxr.detector import kinds
+from cxr.detector.data import Item, Sample, batches, prepare
 from cxr.detector.phrases import phrase
 from cxr.gates import ROOT, require
 from cxr.geometry import iou_matrix
@@ -55,6 +58,8 @@ def best_boxes(
     size: int = 4,
 ) -> list[tuple[float, tuple | None]]:
     """Score and box of the best answer to every question."""
+    from cxr.detector.model import locate
+
     pictures: dict[int, np.ndarray] = {}
     result: list = [(0.0, None)] * len(asked)
     order = sorted(range(len(asked)), key=lambda q: asked[q][0])
@@ -76,6 +81,20 @@ def best_boxes(
             if found:
                 result[q] = found[0][1:]
     return result
+
+
+def best_without_text(
+    model: nn.Module, items: Sequence[Item], asked: Sequence, side: int, device: torch.device
+) -> list[tuple[float, tuple | None]]:
+    """The same for a model with fixed findings: its best box of the finding, however weak."""
+    predict, best = kinds.of(model).predict, []
+    for batch in batches(items, range(len(items)), side, 2):
+        for found in predict(model, batch, device, 0.0, 10**6):
+            first: dict[str, tuple] = {}
+            for label, score, box in found:
+                first.setdefault(label, (score, box))
+            best.append(first)
+    return [best[n].get(FINDINGS[finding], (0.0, None)) for n, finding, *_ in asked]
 
 
 def summarise(items: Sequence[Item], asked: Sequence, answers: Sequence) -> dict:
@@ -119,11 +138,11 @@ def main() -> None:
     folder: Path = data / "detector" / a.fold
     ids = json.loads((data / "splits/vqa_val.json").read_text())
     items = load_items(data, ids[: a.limit])
-    side = json.loads((folder / "history.json").read_text())["settings"]["side"]
-    model = build()
-    model.load_state_dict(torch.load(folder / "best.pt", map_location="cpu", weights_only=True))
-    asked = questions(items)
-    report = summarise(items, asked, best_boxes(model.to(device), items, asked, side, device))
+    used, model = kinds.settings_of(folder), kinds.trained(folder).to(device)
+    asked, answer = questions(items), best_boxes
+    if used["kind"] != "grounding":
+        asked, answer = [q for q in asked if q[2] is None], best_without_text
+    report = summarise(items, asked, answer(model, items, asked, used["side"], device))
     (folder / "asked.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
 

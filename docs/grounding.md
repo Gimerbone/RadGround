@@ -2,7 +2,9 @@
 
 29 December 2026. The owner said the app is required to use a visual grounding model. This page replaces the detector part of `HANDOFF.md` (D1, D2 and "Phase 2"). Everything else there still holds.
 
-**State:** training, calibration and the service use the new model, tested on synthetic pictures and on a few training pictures. The long training has not started; it will run on RunPod (`runpod.md`).
+**Later the same day** the owner got approval for a detector as well. RT-DETRv2 is trained on the same pictures and compared, see `comparison.md`. This page stays valid for the grounding model.
+
+**State:** trained on RunPod and in the app, see "Trained: both halves".
 
 ## What changes
 

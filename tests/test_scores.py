@@ -110,11 +110,11 @@ pytest.importorskip("transformers")
 
 from cxr.api import app as service  # noqa: E402
 from cxr.api import detector as adapter  # noqa: E402
+from cxr.detector import kinds  # noqa: E402
 from cxr.detector.infer import prepared  # noqa: E402
-from cxr.detector.model import predict  # noqa: E402
 from cxr.detector.release import as_images, write  # noqa: E402
 from test_api import TOKEN, client, dicom, post  # noqa: E402
-from test_detector import tiny  # noqa: E402
+from test_detector import TINY, tiny  # noqa: E402
 from test_dicom import make  # noqa: E402
 
 
@@ -131,15 +131,17 @@ def test_service_and_training_see_the_same_picture(tmp_path, shape):
     assert np.array_equal(prepared(read_study(source.read_bytes()).pixels, 256), trained)
 
 
-def test_from_trained_folds_to_the_app(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("kinds_used", [("grounding", "grounding"), ("rtdetr", "rtdetr"),
+                                        ("grounding", "rtdetr")])  # fmt: skip
+def test_from_trained_folds_to_the_app(kinds_used, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(adapter, "FREE_GPU_BYTES", 2**60)  # stay off the graphics card
     torch.manual_seed(0)
-    models = {"fold0": tiny().eval(), "fold1": tiny().eval()}
+    models = {f"fold{n}": TINY[k]().eval() for n, k in enumerate(kinds_used)}
     images = simulated(300)
     folder = tmp_path / "detector"
     folder.mkdir()
-    release, _ = write(folder, models, 128, images, max_false=5, max_normal=1)
-    again, _ = write(folder, models, 128, images, max_false=5, max_normal=1)
+    release, _ = write(folder, models, 128, images, "x", max_false=5, max_normal=1)
+    again, _ = write(folder, models, 128, images, "x", max_false=5, max_normal=1)
     assert again["version"] == release["version"] + "-2"  # nothing is overwritten
     release = {**again, "threshold": 0.0}
     (folder / "release.json").write_text(json.dumps(release))
@@ -154,7 +156,8 @@ def test_from_trained_folds_to_the_app(tmp_path, monkeypatch, capsys):
     pixels = np.asarray(Image.open(io.BytesIO(post(c, "/render", data).content)))
     item = Item("", tmp_path, 300, 200, (), (), False)
     batch = [Sample(item, prepared(pixels, 128), ALL, None, None)]
-    found = merge([predict(m, batch, torch.device("cpu"))[0] for m in models.values()])
+    cpu = torch.device("cpu")
+    found = merge([kinds.of(m).predict(m, batch, cpu)[0] for m in models.values()])
     want = Calibration(**release["calibration"]).apply(found)
     assert len(got["findings"]) == len(want) > 0
     top = max(want, key=lambda d: d[1])
@@ -168,7 +171,7 @@ def test_from_trained_folds_to_the_app(tmp_path, monkeypatch, capsys):
 def test_real_process_can_load_the_detector(tmp_path):
     """PyTorch once froze here, because another thread was waiting for the app to close."""
     (tmp_path / "detector").mkdir()
-    write(tmp_path / "detector", {"fold0": tiny()}, 128, simulated(100), 5, 1)
+    write(tmp_path / "detector", {"fold0": tiny()}, 128, simulated(100), "x", 5, 1)
     process = subprocess.Popen(
         [sys.executable, "-m", "cxr.api", "--saved", str(tmp_path)],
         env={**os.environ, "CXR_TOKEN": TOKEN, "CUDA_VISIBLE_DEVICES": "-1"},
@@ -207,3 +210,14 @@ def test_diagnosis_tells_a_wrong_name_from_a_wrong_place():
     assert one_name(images)[0].truth[0][0] == one_name(images)[0].predicted[0][0]
     assert present_auc(images, "ILD") == 0.75  # one of two is scored above the normal picture
     assert result["findings"]["ILD"]["boxes"] == 2
+
+
+def test_comparing_two_models_on_the_same_pictures():
+    from cxr.detector.compare import differences, summary
+
+    images = simulated(120)
+    blind = [DetectionImage(i.truth, [], i.is_normal) for i in images]
+    assert differences(images, images, 20) == (0, 0)
+    low, high = differences(blind, images, 20)
+    assert 0 < low <= high <= 1
+    assert summary(blind)["map50"] == 0 < summary(images)["map50"]

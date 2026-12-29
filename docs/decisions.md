@@ -52,6 +52,9 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 45 | An answer whose status and words say the opposite is flagged, and the app shows "Tidak jelas" instead of a big "Ada" | Seen with MedGemma as published: "ada" above "Tidak ada kelainan yang terlihat". The checker compared answers only with the boxes |
 | 46 | mAP50 is reported with duplicates joined, as the app shows the boxes, and the raw number next to it | See `grounding.md`. The joining and its limit (IoU 0.55) were fixed before the training |
 | 47 | The app uses both trained halves together, although they pass the gate only just (0.202, 95% range 0.185 to 0.236) | Better than fold 0 alone on the same pictures, by 0.004 to 0.026. The price is time: about 14 s instead of 8 s per picture when MedGemma holds the card |
+| 48 | RT-DETRv2 is back as a second model that finds the boxes, next to the grounding model. Both use the same code for training, scoring and the app | The owner proposed the detector and got approval on 29 December 2026, and asked for a comparison. This lifts item 30's exclusion of a model without text |
+| 49 | Same pictures, 10 epochs and learning rates for both; the rule for choosing was written before the detector had a result | See `comparison.md`. Otherwise the result could shape the rule |
+| 50 | The detector trains on the laptop in exact numbers | Free, about 8 hours for both halves. Rounded numbers would save 2 hours, but the other model did not use them |
 
 ## Owner's answers
 

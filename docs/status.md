@@ -66,6 +66,8 @@ Images where at least 2 of 3 radiologists marked the finding:
 
 The RunPod secret `hf_token` exists. The owner has accepted the MedGemma terms on Hugging Face (checked on 29 December).
 
+**Changed again on 29 December, in the afternoon:** a detector is approved too. RT-DETRv2 trains on the laptop and is compared with the grounding model: `comparison.md`.
+
 ## Not started
 
 "Cari di foto", further training of the grounding model and fine-tuning MedGemma. The test pictures (`vqa_test`) are still locked.

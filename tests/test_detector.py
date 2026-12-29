@@ -13,13 +13,24 @@ from cxr.labels import FINDINGS
 torch = pytest.importorskip("torch")
 pytest.importorskip("transformers")
 
-from transformers import BertTokenizer, MMGroundingDinoConfig  # noqa: E402
+from transformers import (  # noqa: E402  # noqa: E402
+    BertTokenizer,
+    MMGroundingDinoConfig,
+    RTDetrResNetConfig,
+    RTDetrV2Config,
+    RTDetrV2ForObjectDetection,
+)
 from transformers import MMGroundingDinoForObjectDetection as Grounding  # noqa: E402
 
-from cxr.detector.asked import best_boxes, questions, summarise  # noqa: E402
+from cxr.detector import kinds, rtdetr  # noqa: E402
+from cxr.detector.asked import (  # noqa: E402
+    best_boxes,
+    best_without_text,
+    questions,
+    summarise,
+)
 from cxr.detector.baseline import blind, usual_places  # noqa: E402
 from cxr.detector.model import (  # noqa: E402
-    load_folder,
     loss_of,
     predict,
     prepare_model,
@@ -75,6 +86,23 @@ def tiny():
     return prepare_model(Grounding(config), words())
 
 
+def tiny_rtdetr():
+    backbone = RTDetrResNetConfig(
+        embedding_size=8, hidden_sizes=[8, 8, 16, 16], depths=[1, 1, 1, 1], layer_type="basic",
+        out_features=["stage2", "stage3", "stage4"],
+    )  # fmt: skip
+    config = RTDetrV2Config(
+        backbone_config=backbone, encoder_in_channels=[8, 16, 16], encoder_hidden_dim=16,
+        encoder_ffn_dim=16, encoder_attention_heads=2, d_model=16, num_queries=20,
+        decoder_in_channels=[16, 16, 16], decoder_ffn_dim=16, decoder_layers=2,
+        decoder_attention_heads=2, num_denoising=5, id2label=dict(enumerate(FINDINGS)),
+    )  # fmt: skip
+    return RTDetrV2ForObjectDetection(config)
+
+
+TINY = {"grounding": tiny, "rtdetr": tiny_rtdetr}
+
+
 @pytest.mark.parametrize("seed", [None, 1, 2, 3])
 def test_boxes_follow_the_picture(items, seed):
     for item in items[:5]:
@@ -108,6 +136,16 @@ def test_batches_are_complete_and_repeatable(items):
         assert np.array_equal(x.pixels, y.pixels) and np.array_equal(x.boxes, y.boxes)
         assert x.phrases == y.phrases and np.array_equal(x.labels, y.labels)
     assert not np.array_equal(a[0][0][1], next(batches(items, order, 64, 4, (1, 1)))[0][1])
+
+
+def test_a_model_without_text_sees_the_same_pictures_and_every_box(items):
+    order = range(len(items))
+    with_text = [s for b in batches(items, order, 64, 4, (1, 0)) for s in b]
+    without = [s for b in batches(items, order, 64, 4, (1, 0), texts=False) for s in b]
+    assert any(len(s.phrases) == 1 for s in with_text)
+    for a, b, item in zip(with_text, without, items, strict=True):
+        assert np.array_equal(a.pixels, b.pixels)
+        assert b.phrases == ALL and tuple(b.labels) == item.labels and len(b.boxes) == 1
 
 
 def test_only_boxes_with_two_readers_train(tmp_path):
@@ -145,6 +183,28 @@ def test_perfect_predictions_score_one(items):
     got = evaluate(Perfect(samples), items, s, CPU)
     assert got["map50"] == 1 and got["sensitivity_at_1_fp"] == 1
     ((label, _, box),) = predict(Perfect([samples[3]]), [samples[3]], CPU)[0]
+    assert label == FINDINGS[items[3].labels[0]] and np.allclose(box, items[3].boxes[0], atol=0.1)
+
+
+def test_perfect_predictions_of_fixed_findings_score_one(items):
+    class Fixed(torch.nn.Module):
+        def __init__(self, samples):
+            super().__init__()
+            self.samples = list(samples)
+
+        def forward(self, pixel_values):
+            n = len(pixel_values)
+            now, self.samples = self.samples[:n], self.samples[n:]
+            logits = torch.full((n, 1, len(FINDINGS)), -9.0)
+            for k, sample in enumerate(now):
+                logits[k, 0, sample.labels[0]] = 9.0
+            boxes = torch.from_numpy(np.stack([s.boxes for s in now]))
+            return type("Out", (), {"logits": logits, "pred_boxes": boxes})()
+
+    samples = [x for b in batches(items, range(len(items)), 128, 4) for x in b]
+    got = evaluate(Fixed(samples), items, Settings(kind="rtdetr", side=128, batch=4), CPU)
+    assert got["map50"] == 1 and got["sensitivity_at_1_fp"] == 1
+    ((label, _, box),) = rtdetr.predict(Fixed([samples[3]]), [samples[3]], CPU)[0]
     assert label == FINDINGS[items[3].labels[0]] and np.allclose(box, items[3].boxes[0], atol=0.1)
 
 
@@ -234,10 +294,25 @@ def test_pictures_without_any_box_and_recomputed_layers(items):
     assert all(p.grad is None for p in model.model.text_backbone.parameters())
 
 
-def test_a_released_model_never_uses_the_internet(items, tmp_path, monkeypatch):
-    model = tiny()
+def test_the_detector_learns_from_pictures_without_boxes_and_keeps_batch_norm(items):
+    torch.manual_seed(0)
+    model = tiny_rtdetr()
+    empty = Sample(items[0], prepare(items[0], 128)[0], ALL, np.zeros(0, np.int64),
+                   np.zeros((0, 4), np.float32))  # fmt: skip
+    rtdetr.train_mode(model)
+    norms = [m for m in model.modules() if isinstance(m, torch.nn.BatchNorm2d)]
+    assert model.training and not any(m.training for m in norms)
+    loss = rtdetr.loss_of(model, [empty, empty], CPU)
+    loss.backward()
+    assert torch.isfinite(loss)
+
+
+@pytest.mark.parametrize("kind", TINY)
+def test_a_released_model_never_uses_the_internet(kind, items, tmp_path, monkeypatch):
+    model = TINY[kind]()
     model.save_pretrained(tmp_path / "model")
-    model.tokenizer.save_pretrained(tmp_path / "model")
+    if kind == "grounding":
+        model.tokenizer.save_pretrained(tmp_path / "model")
 
     def refuse(*_, **__):
         raise AssertionError("tried to reach the internet")
@@ -245,12 +320,25 @@ def test_a_released_model_never_uses_the_internet(items, tmp_path, monkeypatch):
     for name in ("connect", "connect_ex", "sendto"):
         monkeypatch.setattr(socket.socket, name, refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
-    loaded = load_folder(tmp_path / "model")
-    assert not loaded.use_kernels
-    train_mode(loaded)
+    loaded = kinds.load_folder(tmp_path / "model")  # sees by itself which kind it is
+    assert type(loaded) is type(model) and not loaded.use_kernels
+    use = kinds.of(loaded)
+    use.train_mode(loaded)
     batch = next(batches(items, [0], 128, 1))
-    assert len(predict(loaded, batch, torch.device("cpu"))) == 1
+    assert len(use.predict(loaded, batch, torch.device("cpu"))) == 1
     assert not loaded.use_kernels
+
+
+def test_folds_and_versions_know_their_kind(tmp_path):
+    (tmp_path / "history.json").write_text(json.dumps({"settings": {"side": 1024}}))
+    assert kinds.settings_of(tmp_path) == {"kind": "grounding", "side": 1024}  # an older fold
+    (tmp_path / "history.json").write_text(json.dumps({"settings": {"kind": "rtdetr"}}))
+    assert kinds.settings_of(tmp_path)["kind"] == "rtdetr"
+    both = {"rtdetr-fold0": "rtdetr", "rtdetr-fold1": "rtdetr"}
+    assert kinds.version_name({"fold0": "grounding"}) == "mm-gdino-t-fold0"
+    assert kinds.version_name(both) == "rtdetrv2-r50-fold0-fold1"
+    mixed = {"fold0": "grounding"} | both
+    assert kinds.version_name(mixed) == "mm-gdino-t-fold0-rtdetrv2-r50-fold0-fold1"
 
 
 def test_asking_one_finding_at_a_time(items):
@@ -266,6 +354,20 @@ def test_asking_one_finding_at_a_time(items):
     torch.manual_seed(0)
     got = best_boxes(tiny(), items, asked[:9], 128, CPU)
     assert len(got) == 9 and all(box is None or len(box) == 4 for _, box in got)
+
+
+def test_a_model_without_text_answers_with_its_best_box(items):
+    torch.manual_seed(0)
+    model, one = tiny_rtdetr(), questions(items)
+    one = [q for q in one if q[2] is None]
+    got = best_without_text(model, items, one, 128, CPU)
+    assert len(got) == len(one) and all(box is not None and score > 0 for score, box in got)
+    n, finding, *_ = one[0]
+    sample = next(batches(items, [n], 128, 1))
+    all_boxes = rtdetr.predict(model, sample, CPU, 0.0, 10**6)[0]
+    best = max(s for label, s, _ in all_boxes if label == FINDINGS[finding])
+    assert got[0][0] == pytest.approx(best, abs=1e-5)
+    assert summarise(items, one, got)["right_or_left_auc"] is None
 
 
 def test_the_blind_guess_draws_the_usual_place():
@@ -287,9 +389,11 @@ def test_learning_rate():
     assert values[0] == 0.01 and max(values) == 1 and values[-1] == pytest.approx(0.05, abs=0.001)
 
 
-def test_stop_and_resume_gives_the_same_model(items, tmp_path):
+@pytest.mark.parametrize("kind", TINY)
+def test_stop_and_resume_gives_the_same_model(kind, items, tmp_path):
     torch.set_num_threads(2)
-    s = Settings(epochs=2, side=64, batch=2, accumulate=2, warmup_steps=2, lr=1e-3)
+    tiny = TINY[kind]
+    s = Settings(kind=kind, epochs=2, side=64, batch=2, accumulate=2, warmup_steps=2, lr=1e-3)
     train, val, quiet = items[:10], items[10:], lambda _: None
 
     whole = Trainer(tmp_path / "whole", train, val, s, CPU, tiny)

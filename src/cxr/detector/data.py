@@ -1,4 +1,4 @@
-"""Images, texts and boxes for the grounding model. Never flips: that would swap the sides."""
+"""Images, texts and boxes to train on. Never flips: that would swap the patient's sides."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 from cxr.detector.phrases import ALL, fits, phrase, places
-from cxr.geometry import Side, Zone, patient_side, zone
+from cxr.geometry import Box, Side, Zone, patient_side, zone
 from cxr.labels import FINDINGS
 
 MIN_READERS = 2
@@ -117,6 +117,30 @@ def prepare(
     return pixels, np.flatnonzero(keep), centred.astype(np.float32)
 
 
+def in_original_pixels(
+    item: Item, score: np.ndarray, centred: np.ndarray, side: int, min_score: float, keep: int
+) -> list[tuple[int, float, Box]]:
+    """The way back: ``(column, score, xyxy in original pixels)`` of the best scores, best first.
+
+    ``score`` has a row per box and a column per thing looked for, ``centred`` holds cx, cy, w, h
+    from 0 to 1. For pictures without variation.
+    """
+    flat = score.ravel()
+    best = np.argsort(-flat, kind="stable")[:keep]
+    best = best[flat[best] >= min_score]
+    scale = side / max(item.width, item.height)
+    found = []
+    for k in best:
+        row, column = divmod(int(k), score.shape[1])
+        cx, cy, w, h = centred[row] * side
+        xyxy = np.array([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]) / scale
+        x0, x1 = xyxy[[0, 2]].clip(0, item.width)
+        y0, y1 = xyxy[[1, 3]].clip(0, item.height)
+        if x1 > x0 and y1 > y0:
+            found.append((column, float(flat[k]), (float(x0), float(y0), float(x1), float(y1))))
+    return found
+
+
 def ask(item: Item, kept: np.ndarray, rng: np.random.Generator) -> tuple[tuple[str, ...], list]:
     """Phrases for one training picture, and for each kept box its phrase or ``None``.
 
@@ -167,21 +191,24 @@ def batches(
     batch: int,
     augment: tuple[int, int] | None = None,
     workers: int = 4,
+    texts: bool = True,
 ) -> Iterator[list[Sample]]:
     """Batches in the given order, prepared a little ahead by threads.
 
     ``augment`` is ``(seed, epoch)``. The variation of an image and the question about it depend
     only on that and on the image, so a resumed run sees exactly what it would have seen.
-    Without it, every picture is asked for all findings.
+    Without it, every picture is asked for all findings. Without ``texts`` too: for a model that
+    reads none. It sees the same pictures.
     """
 
     def one(k: int) -> Sample:
         item = items[k]
-        if augment is None:
-            pixels, kept, boxes = prepare(item, side)
-            return Sample(item, pixels, ALL, np.array(item.labels, np.int64)[kept], boxes)
-        rng = np.random.default_rng([*augment, zlib.crc32(item.image_id.encode())])
+        rng = None
+        if augment is not None:
+            rng = np.random.default_rng([*augment, zlib.crc32(item.image_id.encode())])
         pixels, kept, boxes = prepare(item, side, rng)
+        if rng is None or not texts:
+            return Sample(item, pixels, ALL, np.array(item.labels, np.int64)[kept], boxes)
         phrases, labels = ask(item, kept, rng)
         asked = [n for n, label in enumerate(labels) if label is not None]
         chosen = np.array([labels[n] for n in asked], np.int64)

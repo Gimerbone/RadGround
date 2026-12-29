@@ -1,4 +1,4 @@
-"""The grounding model inside the service. PyTorch is only imported when needed."""
+"""The model that finds the boxes, inside the service. PyTorch is only imported when needed."""
 
 from __future__ import annotations
 

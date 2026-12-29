@@ -1,8 +1,9 @@
-"""Train one fold of the grounding model. Can be stopped and resumed at any time.
+"""Train one fold of a model that finds the boxes. Can be stopped and resumed at any time.
 
     uv run --group train python -m cxr.detector.train --fold 0
 
-On a 6 GB card add ``--batch 1 --recompute``.
+On a 6 GB card add ``--batch 1 --recompute``. ``--kind rtdetr`` trains RT-DETRv2 instead of the
+grounding model, on the same pictures, into ``rtdetr-fold0`` and ``rtdetr-fold1``.
 
 Run the same command again to go on where it stopped. To stop, press Ctrl+C or create the
 file ``data/detector/STOP``. Everything is saved under ``data/detector``, which Git ignores.
@@ -28,8 +29,8 @@ import pandas  # noqa: F401  (must be imported before torch on Windows)
 import torch
 from torch import nn
 
+from cxr.detector import kinds
 from cxr.detector.data import Item, batches, epoch_order, load_items
-from cxr.detector.model import build, loss_of, predict, recompute, train_mode
 from cxr.eval.metrics import (
     DetectionImage,
     average_precision,
@@ -43,6 +44,7 @@ from cxr.labels import FINDINGS
 
 @dataclass(frozen=True)
 class Settings:
+    kind: str = "grounding"
     epochs: int = 12
     side: int = 1024
     batch: int = 4
@@ -95,6 +97,7 @@ def scores_of(images: list[DetectionImage]) -> dict:
 
 def evaluate(model: nn.Module, items: list[Item], s: Settings, device: torch.device) -> dict:
     images = []
+    predict = kinds.functions(s.kind).predict
     for batch in batches(items, range(len(items)), s.side, s.batch):
         for (item, *_), found in zip(batch, predict(model, batch, device), strict=True):
             truth = [(FINDINGS[k], b) for k, b in zip(item.labels, item.boxes, strict=True)]
@@ -110,16 +113,17 @@ class Trainer:
         val: list[Item],
         s: Settings,
         device: torch.device,
-        make_model: Callable[[], nn.Module] = build,
+        make_model: Callable[[], nn.Module] | None = None,
     ) -> None:
         if {i.image_id for i in train} & {i.image_id for i in val}:
             raise ValueError("an image is in both training and validation")
         self.folder, self.train, self.val, self.s, self.device = folder, train, val, s, device
         torch.manual_seed(s.seed)
-        self.model = make_model().to(device)
+        self.use = kinds.functions(s.kind)
+        self.model = (make_model or self.use.build)().to(device)
         self.ema = copy.deepcopy(self.model).requires_grad_(False)
         if s.recompute:
-            recompute(self.model)
+            self.use.recompute(self.model)
         self.optimiser = torch.optim.AdamW(groups(self.model, s))
         self.epoch = self.batch = self.step = 0
         self.best = -1.0
@@ -205,14 +209,21 @@ class Trainer:
 
         while self.epoch < s.epochs:
             order = epoch_order(len(self.train), s.seed, self.epoch)[self.batch * s.batch :]
-            train_mode(self.model)
+            self.use.train_mode(self.model)
             mark, seen = time.monotonic(), 0
-            stream = batches(self.train, order, s.side, s.batch, (s.seed, self.epoch))
+            stream = batches(
+                self.train,
+                order,
+                s.side,
+                s.batch,
+                (s.seed, self.epoch),
+                texts=s.kind == "grounding",
+            )
             for batch in stream:
                 # The last group of an epoch can be shorter.
                 start = self.batch // s.accumulate * s.accumulate
                 size = min(s.accumulate, self.batches_per_epoch - start)
-                loss = loss_of(self.model, batch, self.device, s.rounded)
+                loss = self.use.loss_of(self.model, batch, self.device, s.rounded)
                 if not torch.isfinite(loss):
                     raise FloatingPointError(f"loss is not finite at step {self.step}")
                 (loss / size).backward()
@@ -265,6 +276,7 @@ class Trainer:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--fold", type=int, choices=(0, 1), required=True)
+    p.add_argument("--kind", choices=kinds.MODULES, default=Settings.kind)
     p.add_argument("--epochs", type=int, default=Settings.epochs)
     p.add_argument("--side", type=int, default=Settings.side)
     p.add_argument("--batch", type=int, choices=(1, 2, 4, 8), default=Settings.batch)
@@ -274,7 +286,7 @@ def main() -> None:
     p.add_argument("--limit", type=int, help="trial run: only this many training images")
     p.add_argument("--val-limit", type=int, help="trial run: only this many validation images")
     p.add_argument("--stop-after-steps", type=int, help="trial run: stop at this optimiser step")
-    p.add_argument("--name", help="folder under data/detector, default fold<N>")
+    p.add_argument("--name", help="folder under data/detector")
     a = p.parse_args()
     require("dua_signed")
 
@@ -293,8 +305,10 @@ def main() -> None:
     free, total = torch.cuda.mem_get_info()
     # Windows would quietly spill into slow system memory. Fail instead.
     torch.cuda.set_per_process_memory_fraction(min(1.0, (free - 200 * 2**20) / total))
-    folder = base / (a.name or f"fold{a.fold}")
+    prefix = "" if a.kind == "grounding" else f"{a.kind}-"
+    folder = base / (a.name or f"{prefix}fold{a.fold}")
     settings = Settings(
+        kind=a.kind,
         epochs=a.epochs,
         side=a.side,
         batch=a.batch,

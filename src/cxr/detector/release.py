@@ -1,14 +1,15 @@
 """Make trained folds available to the desktop app.
 
     uv run --group train python -m cxr.detector.release fold0 [fold1]
+    uv run --group train python -m cxr.detector.release rtdetr-fold0 [rtdetr-fold1]
     uv run --group train python -m cxr.detector.release --untrained
 
 Runs the folds on ``vqa_val``, merges their boxes, calibrates the scores, picks the threshold
 and writes ``data/detector/release.json`` with the models next to it. Prints totals only. The
 test images are never loaded. Older versions stay on disk, see ``cxr.releases``.
 
-``--untrained`` stores the model as published, to try the app with. Its scores are not calibrated:
-they mean nothing (docs/grounding.md), and the app says so.
+``--untrained`` stores the grounding model as published, to try the app with. Its scores are not
+calibrated: they mean nothing (docs/grounding.md), and the app says so.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ import torch
 from torch import nn
 
 from cxr import releases
+from cxr.detector import kinds
 from cxr.detector.data import Item, batches, load_items
-from cxr.detector.model import build, predict
 from cxr.detector.scores import (
     MERGE_IOU,
     Calibration,
@@ -45,6 +46,7 @@ from cxr.labels import FINDINGS
 
 def run(model: nn.Module, items: list[Item], side: int, device: torch.device) -> list:
     found: list[list[Detection]] = []
+    predict = kinds.of(model).predict
     for batch in batches(items, range(len(items)), side, 2):
         found += predict(model, batch, device)
     return found
@@ -52,8 +54,7 @@ def run(model: nn.Module, items: list[Item], side: int, device: torch.device) ->
 
 def on_val(folder: Path, items: list[Item], side: int, device: torch.device) -> tuple:
     """The model of a fold and its raw boxes, which are kept next to it: they take minutes."""
-    model, best, kept = build(), folder / "best.pt", folder / "vqa_val_boxes.json"
-    model.load_state_dict(torch.load(best, map_location="cpu", weights_only=True))
+    model, best, kept = kinds.trained(folder), folder / "best.pt", folder / "vqa_val_boxes.json"
     ids = [i.image_id for i in items]
     if kept.exists() and kept.stat().st_mtime > best.stat().st_mtime:
         saved = json.loads(kept.read_text())
@@ -76,7 +77,8 @@ def store(folder: Path, name: str, models: dict[str, nn.Module], **more) -> dict
     version, target = releases.new_version(folder, name)
     for member, model in models.items():
         model.save_pretrained(target / member)
-        model.tokenizer.save_pretrained(target / member)
+        if hasattr(model, "tokenizer"):
+            model.tokenizer.save_pretrained(target / member)
     members = [f"releases/{version}/{member}" for member in models]
     release = {"version": version, "members": members, "merge_iou": MERGE_IOU, **more}
     releases.publish(folder, release)
@@ -102,6 +104,7 @@ def write(
     models: dict[str, nn.Module],
     side: int,
     images: list[DetectionImage],
+    name: str,
     max_false: float,
     max_normal: float,
 ) -> tuple[dict, list[Point]]:
@@ -117,7 +120,7 @@ def write(
     }
     release = store(
         folder,
-        f"mm-gdino-t-{'-'.join(models)}",
+        name,
         models,
         trained=True,
         side=side,
@@ -143,21 +146,26 @@ def main() -> None:
     if a.untrained == bool(a.folds):
         p.error("give either the folds or --untrained")
     if a.untrained:
-        print("The app now uses", store_untrained(ROOT / "data/detector", build())["version"])
+        model = kinds.functions("grounding").build()
+        print("The app now uses", store_untrained(ROOT / "data/detector", model)["version"])
         return
     require("dua_signed")
     data, device = ROOT / "data", torch.device("cuda")
     items = load_items(data, json.loads((data / "splits/vqa_val.json").read_text()))
-    models, per_model, side = {}, [], None
+    models, per_model, side, used_kinds = {}, [], None, []
     for fold in a.folds:
-        used = json.loads((data / "detector" / fold / "history.json").read_text())["settings"]
+        used = kinds.settings_of(data / "detector" / fold)
         if side not in (None, used["side"]):
             raise SystemExit("the folds were trained at different sizes")
         side = used["side"]
+        used_kinds.append(used["kind"])
         models[fold], found = on_val(data / "detector" / fold, items, side, device)
         per_model.append(found)
     images = as_images(items, per_model)
-    release, points = write(data / "detector", models, side, images, a.max_false, a.max_normal)
+    name = kinds.version_name(dict(zip(a.folds, used_kinds, strict=True)))
+    release, points = write(
+        data / "detector", models, side, images, name, a.max_false, a.max_normal
+    )
     print("threshold  sensitivity  precision  false/image  normal with box")
     for q in points[::5]:
         print(

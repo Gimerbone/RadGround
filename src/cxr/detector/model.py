@@ -13,7 +13,7 @@ from torch.utils.checkpoint import checkpoint
 from transformers import AutoTokenizer, MMGroundingDinoForObjectDetection
 from transformers.loss.loss_grounding_dino import GroundingDinoImageLoss
 
-from cxr.detector.data import Sample
+from cxr.detector.data import Sample, in_original_pixels
 from cxr.detector.phrases import encode
 from cxr.geometry import Box
 from cxr.labels import FINDINGS
@@ -132,26 +132,11 @@ def locate(
     with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
         out = model(**values)
     words = out.logits.float().sigmoid().cpu().numpy()
-    centred = out.pred_boxes.float().cpu().numpy() * side
+    centred = out.pred_boxes.float().cpu().numpy()
     result = []
     for sample, word, box, where in zip(batch, words, centred, spans, strict=True):
         score = np.stack([word[:, s].mean(axis=1) for s in where], axis=1)
-        flat = score.ravel()
-        best = np.argsort(-flat, kind="stable")[:keep]
-        best = best[flat[best] >= min_score]
-        item = sample.item
-        scale = side / max(item.width, item.height)
-        found = []
-        for k in best:
-            query, number = divmod(int(k), score.shape[1])
-            cx, cy, w, h = box[query]
-            xyxy = np.array([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2]) / scale
-            x0, x1 = xyxy[[0, 2]].clip(0, item.width)
-            y0, y1 = xyxy[[1, 3]].clip(0, item.height)
-            if x1 > x0 and y1 > y0:
-                place = (float(x0), float(y0), float(x1), float(y1))
-                found.append((number, float(flat[k]), place))
-        result.append(found)
+        result.append(in_original_pixels(sample.item, score, box, side, min_score, keep))
     return result
 
 
