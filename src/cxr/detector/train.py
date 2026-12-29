@@ -48,6 +48,7 @@ class Settings:
     batch: int = 4
     accumulate: int = 2  # 8 images per optimiser step
     recompute: bool = False
+    rounded: bool = False
     lr: float = 5e-5
     backbone_lr: float = 5e-6
     weight_decay: float = 1e-4
@@ -211,7 +212,7 @@ class Trainer:
                 # The last group of an epoch can be shorter.
                 start = self.batch // s.accumulate * s.accumulate
                 size = min(s.accumulate, self.batches_per_epoch - start)
-                loss = loss_of(self.model, batch, self.device)
+                loss = loss_of(self.model, batch, self.device, s.rounded)
                 if not torch.isfinite(loss):
                     raise FloatingPointError(f"loss is not finite at step {self.step}")
                 (loss / size).backward()
@@ -268,6 +269,7 @@ def main() -> None:
     p.add_argument("--side", type=int, default=Settings.side)
     p.add_argument("--batch", type=int, choices=(1, 2, 4, 8), default=Settings.batch)
     p.add_argument("--recompute", action="store_true", help="less memory, more time")
+    p.add_argument("--rounded", action="store_true", help="bfloat16: faster, less exact")
     p.add_argument("--max-hours", type=float, default=24)
     p.add_argument("--limit", type=int, help="trial run: only this many training images")
     p.add_argument("--val-limit", type=int, help="trial run: only this many validation images")
@@ -298,7 +300,10 @@ def main() -> None:
         batch=a.batch,
         accumulate=8 // a.batch,
         recompute=a.recompute,
+        rounded=a.rounded,
     )
+    # Matrix products with 10 instead of 23 binary digits, sums exact: fast and exact enough.
+    torch.backends.cuda.matmul.allow_tf32 = torch.backends.cudnn.allow_tf32 = True
     trainer = Trainer(folder, train, val, settings, torch.device("cuda"))
     print(f"{len(train)} images, epoch {trainer.epoch + 1}, step {trainer.step}", flush=True)
 

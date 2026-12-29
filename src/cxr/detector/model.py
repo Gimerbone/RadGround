@@ -99,7 +99,11 @@ def inputs(model: nn.Module, batch: Sequence[Sample], device: torch.device) -> t
     return values, [spans for _, spans in coded]
 
 
-def loss_of(model: nn.Module, batch: Sequence[Sample], device: torch.device) -> torch.Tensor:
+def loss_of(
+    model: nn.Module, batch: Sequence[Sample], device: torch.device, rounded: bool = False
+) -> torch.Tensor:
+    """``rounded``: bfloat16. A little faster and smaller, but a less exact direction to learn in
+    (docs/grounding.md)."""
     targets = [
         {
             "class_labels": torch.from_numpy(s.labels).to(device),
@@ -108,7 +112,7 @@ def loss_of(model: nn.Module, batch: Sequence[Sample], device: torch.device) -> 
         for s in batch
     ]
     values, _ = inputs(model, batch, device)
-    with torch.autocast(device.type, torch.bfloat16, enabled=device.type == "cuda"):
+    with torch.autocast(device.type, torch.bfloat16, enabled=rounded and device.type == "cuda"):
         return model(**values, labels=targets).loss
 
 
