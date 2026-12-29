@@ -2,10 +2,11 @@
   import { untrack } from 'svelte';
   import { QUESTION_LIMIT } from '../lib/contracts';
   import { DEMO_QUESTIONS } from '../lib/demo';
-  import { EXAMPLE_QUESTIONS, flagOf, placeText, ROLE_TEXT, roleOf, scoreText, STATUS_TEXT } from '../lib/text';
+  import { EXAMPLE_QUESTIONS, flagOf, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText, STATUS_TEXT } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon from './Icon.svelte';
   import ProblemNote from './ProblemNote.svelte';
+  import TrialNote from './TrialNote.svelte';
 
   interface Props {
     ws: Workspace;
@@ -32,6 +33,7 @@
   }
 </script>
 
+{#if ws.canAsk && isUntrained(ws.models.vlm)}<TrialNote about="ask" />{/if}
 {#if !ws.canAsk}
   <div class="unavailable">
     <h2>Tanya jawab belum tersedia</h2>
@@ -65,6 +67,7 @@
   {/if}
   {#if ws.asking}
     <progress aria-label="Menyusun jawaban"></progress>
+    <p class="soft">Biasanya 5 sampai 15 detik. Pertanyaan pertama lebih lama, karena model disiapkan dulu.</p>
     <button type="button" onclick={ws.stopAsking}>Batalkan</button>
   {:else}
     <button class="primary" disabled={!ws.canAsk || !question.trim()}>Tanyakan</button>

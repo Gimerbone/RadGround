@@ -45,6 +45,7 @@ const MESSAGES: Record<ErrorKind, string> = {
   unsupported_image: 'DICOM ini tidak berisi satu foto hitam-putih. Pilih berkas lain.',
   invalid: 'Layanan menolak permintaan ini.',
   no_model: 'Model ini belum tersedia.',
+  no_room: 'Memori kartu grafis tidak cukup untuk menjawab. Tutup aplikasi lain yang memakainya, lalu coba lagi.',
 };
 
 export class ServiceError extends Error {

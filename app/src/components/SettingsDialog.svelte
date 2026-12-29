@@ -1,6 +1,6 @@
 <script lang="ts">
   import { parseBaseUrl } from '../lib/http';
-  import { SHORTCUTS } from '../lib/text';
+  import { SHORTCUTS, versionText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Dialog from './Dialog.svelte';
 
@@ -36,9 +36,9 @@
       <p>{SERVICE[ws.service.kind]}. Foto dan tinjauan tidak pernah dikirim keluar.</p>
       <dl>
         <dt>Temuan otomatis</dt>
-        <dd>{ws.models.detector ?? 'belum tersedia'}</dd>
+        <dd>{versionText(ws.models.detector)}</dd>
         <dt>Tanya jawab</dt>
-        <dd>{ws.models.vlm ?? 'belum tersedia'}</dd>
+        <dd>{versionText(ws.models.vlm)}</dd>
       </dl>
       <button type="button" disabled={ws.service.kind === 'starting'} onclick={onrestart}>Jalankan ulang layanan</button>
     </section>

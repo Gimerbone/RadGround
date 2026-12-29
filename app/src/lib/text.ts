@@ -44,6 +44,18 @@ export const ROLE_TEXT: Record<Role, string> = {
   other: 'Tidak dirujuk jawaban',
 };
 
+/** The service names its versions. Saved reviews keep the name, so old boxes stay recognisable. */
+export const isUntrained = (version: string | null | undefined): boolean => version?.includes('untrained') ?? false;
+
+export const versionText = (version: string | null): string =>
+  version === null ? 'belum tersedia' : isUntrained(version) ? `${version} (belum dilatih)` : version;
+
+export const UNTRAINED_TEXT = {
+  findings: 'Model penanda belum dilatih. Kotak AI ini hanya untuk mencoba aplikasi dan biasanya salah.',
+  list: 'Model penanda belum dilatih. Temuan dan urutan AI hanya untuk mencoba aplikasi.',
+  ask: 'Model belum dilatih untuk pertanyaan ini. Jawabannya hanya untuk mencoba aplikasi.',
+};
+
 export const sideText = (side: Finding['side']) => (side === 'tengah' ? 'garis tengah' : `${side} pasien`);
 export const scoreText = (score: number) => score.toFixed(2).replace('.', ',');
 

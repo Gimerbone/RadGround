@@ -123,7 +123,10 @@ def test_bad_files(tmp_path):
 
 def test_only_the_app_gets_in(tmp_path):
     c = client(tmp_path)
-    assert c.get("/health").json() == {"status": "ok", "models": {"detector": None, "vlm": None}}
+    assert c.get("/health").json() == {
+        "status": "ok",
+        "models": {"detector": None, "vlm": None},
+    }
     assert c.get("/health", headers={"X-CXR-Token": "wrong"}).status_code == 401
     for headers in (
         {"Origin": "https://example.com"},

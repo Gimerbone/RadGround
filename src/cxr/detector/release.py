@@ -1,10 +1,14 @@
 """Make trained folds available to the desktop app.
 
     uv run --group train python -m cxr.detector.release fold0 [fold1]
+    uv run --group train python -m cxr.detector.release --untrained
 
 Runs the folds on ``vqa_val``, merges their boxes, calibrates the scores, picks the threshold
 and writes ``data/detector/release.json`` with the models next to it. Prints totals only. The
-test images are never loaded. Older releases stay on disk.
+test images are never loaded. Older versions stay on disk, see ``cxr.releases``.
+
+``--untrained`` stores the model as published, to try the app with. Its scores are not calibrated:
+they mean nothing (docs/grounding.md), and the app says so.
 """
 
 from __future__ import annotations
@@ -13,17 +17,18 @@ import argparse
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
-from datetime import date
 from pathlib import Path
 
 import pandas  # noqa: F401  (must be imported before torch on Windows)
 import torch
 from torch import nn
 
+from cxr import releases
 from cxr.detector.data import Item, batches, load_items
 from cxr.detector.model import build, predict
 from cxr.detector.scores import (
     MERGE_IOU,
+    Calibration,
     Detection,
     Point,
     calibrate,
@@ -53,6 +58,31 @@ def as_images(items: list[Item], per_model: Sequence[list]) -> list[DetectionIma
     return images
 
 
+def store(folder: Path, name: str, models: dict[str, nn.Module], **more) -> dict:
+    version, target = releases.new_version(folder, name)
+    for member, model in models.items():
+        model.save_pretrained(target / member)
+        model.tokenizer.save_pretrained(target / member)
+    members = [f"releases/{version}/{member}" for member in models]
+    release = {"version": version, "members": members, "merge_iou": MERGE_IOU, **more}
+    releases.publish(folder, release)
+    return release
+
+
+def store_untrained(folder: Path, model: nn.Module, side: int = 1024) -> dict:
+    """At this threshold about half of the pictures get a box, and none more than a few."""
+    return store(
+        folder,
+        "mm-gdino-t-untrained",
+        {"model": model},
+        trained=False,
+        side=side,
+        calibration=asdict(Calibration()),
+        threshold=0.3,
+        validation=None,
+    )
+
+
 def write(
     folder: Path,
     models: dict[str, nn.Module],
@@ -64,32 +94,23 @@ def write(
     honest = cross_calibrated(images)
     points = operating_points(honest)
     point = choose(points, max_false, max_normal)
-    name = f"mm-gdino-t-{date.today():%Y%m%d}-{'-'.join(models)}"
-    version, number = name, 1
-    while (folder / "releases" / version).exists():
-        number += 1
-        version = f"{name}-{number}"
-    for member, model in models.items():
-        model.save_pretrained(folder / "releases" / version / member)
-        model.tokenizer.save_pretrained(folder / "releases" / version / member)
-    release = {
-        "version": version,
-        "side": side,
-        "members": [f"releases/{version}/{member}" for member in models],
-        "merge_iou": MERGE_IOU,
-        "calibration": asdict(calibrate(images)),
-        "threshold": point.threshold,
-        "validation": {
-            "images": len(images),
-            "map50": mean_ap(images, FINDINGS),
-            "sensitivity_at_1_fp": sensitivity_at_fp(images, FINDINGS),
-            "at_threshold": asdict(point),
-            "limits": {"false_per_image": max_false, "normal_with_box": max_normal},
-        },
+    validation = {
+        "images": len(images),
+        "map50": mean_ap(images, FINDINGS),
+        "sensitivity_at_1_fp": sensitivity_at_fp(images, FINDINGS),
+        "at_threshold": asdict(point),
+        "limits": {"false_per_image": max_false, "normal_with_box": max_normal},
     }
-    partial = folder / "release.partial"
-    partial.write_text(json.dumps(release, indent=1), encoding="utf-8")
-    partial.replace(folder / "release.json")
+    release = store(
+        folder,
+        f"mm-gdino-t-{'-'.join(models)}",
+        models,
+        trained=True,
+        side=side,
+        calibration=asdict(calibrate(images)),
+        threshold=point.threshold,
+        validation=validation,
+    )
     print("score  right  boxes (each image calibrated without itself)")
     for mean, right, count in reliability(honest):
         print(f"{mean:5.2f}  {right:5.2f}  {count}")
@@ -98,12 +119,18 @@ def write(
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("folds", nargs="+", help="folders under data/detector with a best.pt")
+    p.add_argument("folds", nargs="*", help="folders under data/detector with a best.pt")
+    p.add_argument("--untrained", action="store_true", help="the model as published")
     p.add_argument("--max-false", type=float, default=0.5, help="false boxes per image")
     p.add_argument(
         "--max-normal", type=float, default=0.2, help="share of normal images with a box"
     )
     a = p.parse_args()
+    if a.untrained == bool(a.folds):
+        p.error("give either the folds or --untrained")
+    if a.untrained:
+        print("The app now uses", store_untrained(ROOT / "data/detector", build())["version"])
+        return
     require("dua_signed")
     data, device = ROOT / "data", torch.device("cuda")
     items = load_items(data, json.loads((data / "splits/vqa_val.json").read_text()))

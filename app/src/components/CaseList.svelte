@@ -1,9 +1,10 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { needsCheck, type Case, type Filter } from '../lib/cases';
-  import { caseText, FILTER_TEXT } from '../lib/text';
+  import { caseText, FILTER_TEXT, isUntrained } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon, { type IconName } from './Icon.svelte';
+  import TrialNote from './TrialNote.svelte';
 
   interface Props {
     ws: Workspace;
@@ -74,6 +75,8 @@
       <Icon name="names" />
     </button>
   </header>
+
+  {#if isUntrained(ws.models.detector)}<TrialNote about="list" />{/if}
 
   <!-- Empty, and then without height, when all is done. -->
   <div class="screening">

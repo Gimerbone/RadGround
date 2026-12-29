@@ -229,6 +229,7 @@ export const ERROR_CODES = [
   'unsupported_image',
   'invalid',
   'no_model',
+  'no_room',
 ] as const;
 
 /** Extra fields are allowed: a conflict also carries `current`, checked on its own. */

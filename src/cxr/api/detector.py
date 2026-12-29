@@ -1,12 +1,12 @@
-"""The trained grounding model inside the service. PyTorch is only imported when needed."""
+"""The grounding model inside the service. PyTorch is only imported when needed."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from cxr import releases
 from cxr.api.study import Study
 from cxr.contracts import DetectorOutput, build_detector_output
 
@@ -17,14 +17,14 @@ FREE_GPU_BYTES = 3 * 2**30  # with less, for example during training, use the pr
 class Detector:
     version: str
     detect: Callable[[Study], DetectorOutput]  # calibrated, and cut at the threshold
+    make_room: Callable[[], None] = lambda: None  # leave the graphics card to another model
 
 
 def load_detector(folder: Path) -> Detector | None:
-    """``None`` while no detector is released. Written by ``cxr.detector.release``."""
-    file = folder / "release.json"
-    if not file.exists():
+    """``None`` while no version is stored. Written by ``cxr.detector.release``."""
+    release = releases.current(folder)
+    if release is None:
         return None
-    release = json.loads(file.read_text(encoding="utf-8"))
     models: list = []
 
     def detect(study: Study) -> DetectorOutput:
@@ -38,4 +38,12 @@ def load_detector(folder: Path) -> Detector | None:
             study.study_id, study.width, study.height, found, study.midline_px
         )
 
-    return Detector(release["version"], detect)
+    def make_room() -> None:
+        if models and next(models[0].parameters()).is_cuda:
+            import torch
+
+            for model in models:
+                model.to("cpu")
+            torch.cuda.empty_cache()
+
+    return Detector(release["version"], detect, make_room)

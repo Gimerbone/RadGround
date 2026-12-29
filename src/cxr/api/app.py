@@ -9,8 +9,7 @@ import sys
 import threading
 import traceback
 from collections import OrderedDict
-from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
@@ -25,6 +24,7 @@ from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartParser
 from starlette.middleware.cors import CORSMiddleware
 
+from cxr.api.answerer import Answerer, NoRoom, load_answerer
 from cxr.api.detector import Detector, load_detector
 from cxr.api.reviews import (
     NO_PRIORITIES,
@@ -40,6 +40,7 @@ from cxr.checker import answer_and_check
 from cxr.contracts import DetectorOutput, parse_vlm_answer
 
 MAX_BYTES = 200 * 2**20
+REMEMBERED = 200  # pictures whose boxes are not searched for again
 ORIGINS = ["http://tauri.localhost", "tauri://localhost", "http://127.0.0.1:1420"]
 # FastAPI resolves annotations by name in the module, so these cannot live in create_app.
 ImageFile = Annotated[UploadFile, File()]
@@ -56,6 +57,8 @@ MESSAGES = {
     "unsupported_image": "Berkas ini tidak berisi satu gambar rontgen skala abu yang bisa dibaca.",
     "invalid": "Permintaan tidak sesuai aturan.",
     "no_model": "Model belum tersedia.",
+    "no_room": "Memori kartu grafis tidak cukup untuk menjawab. "
+    "Tutup aplikasi lain yang memakainya, lalu coba lagi.",
     "error": "Layanan mengalami kesalahan.",
 }
 
@@ -67,13 +70,6 @@ def problem(status: int, code: str, **more) -> JSONResponse:
 def conflict(error: Conflict) -> JSONResponse:
     current = error.current and error.current.model_dump(mode="json")
     return problem(409, "conflict", current=current)
-
-
-@dataclass(frozen=True)
-class Answerer:
-    version: str
-    # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid.
-    generate: Callable[[Study, DetectorOutput, str, int], str]
 
 
 class _TooLarge(Exception):
@@ -164,11 +160,19 @@ def create_app(
     store, studies = Revisions(saved / "reviews", Review), _Studies()
     settings = Revisions(saved / "settings", Priorities)
     detector = detector or load_detector(saved / "detector")
+    answerer = answerer or load_answerer(saved / "vlm")
     one_at_a_time = threading.Lock()  # one graphics card
+    seen: OrderedDict[str, DetectorOutput] = OrderedDict()
 
     def detect_with(model: Detector, s: Study) -> DetectorOutput:
-        # Kept in every saved review: later nobody could tell which version it was.
-        return model.detect(s).model_copy(update={"detector": model.version})
+        """Remembers the last pictures, so that an answer is about the boxes on the screen."""
+        if s.study_id not in seen:
+            # The version is kept in every saved review: later nobody could tell which it was.
+            seen[s.study_id] = model.detect(s).model_copy(update={"detector": model.version})
+        seen.move_to_end(s.study_id)
+        while len(seen) > REMEMBERED:
+            seen.popitem(last=False)
+        return seen[s.study_id]
 
     @app.exception_handler(NotAnImage)
     async def _not_an_image(*_):
@@ -177,6 +181,10 @@ def create_app(
     @app.exception_handler(UnsupportedImage)
     async def _unsupported(*_):
         return problem(422, "unsupported_image")
+
+    @app.exception_handler(NoRoom)
+    async def _no_room(*_):
+        return problem(503, "no_room")
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(*_):
@@ -192,12 +200,10 @@ def create_app(
 
     @app.get("/health")
     def health():
+        models = {"detector": detector, "vlm": answerer}
         return {
             "status": "ok",
-            "models": {
-                "detector": detector and detector.version,
-                "vlm": answerer and answerer.version,
-            },
+            "models": {name: m and m.version for name, m in models.items()},
         }
 
     @app.post("/study")
@@ -247,6 +253,7 @@ def create_app(
 
         with one_at_a_time:
             found = detect_with(detector, s)
+            detector.make_room()
             checked = answer_and_check(attempt, found, question)
         vlm = parse_vlm_answer(texts[-1])
         return {

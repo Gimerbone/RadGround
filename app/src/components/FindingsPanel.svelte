@@ -4,11 +4,12 @@
   import { placeBox } from '../lib/edit';
   import { patientSide, zone, type Box } from '../lib/geometry';
   import { aiFindingOf, originOf, removedFrom, type DoctorFinding, type Origin } from '../lib/review';
-  import { ORIGIN_TEXT, placeText, scoreText } from '../lib/text';
+  import { isUntrained, ORIGIN_TEXT, placeText, scoreText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import LabelPicker from './LabelPicker.svelte';
   import ProblemNote from './ProblemNote.svelte';
+  import TrialNote from './TrialNote.svelte';
 
   interface Props {
     ws: Workspace;
@@ -69,6 +70,7 @@
 {/each}
 
 <!-- One line about the AI. Quiet, because everything below works without it. -->
+{#if isUntrained(ws.ai?.detector)}<TrialNote about="findings" />{/if}
 {#if ws.detect === 'running'}
   <div class="note" role="status"><Icon name="ai" /><span>AI sedang memeriksa foto. Anda bisa mulai menandai.</span></div>
   <progress aria-label="AI sedang memeriksa foto"></progress>
