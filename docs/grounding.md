@@ -74,6 +74,34 @@ Can the complete recipe (varied pictures, mixed questions) master a few pictures
 
 It learns, but slowly at first. One round over a training fold is about 320 updates, so twelve rounds are about 3,800.
 
+## Trained: first half
+
+10 epochs on fold 0 (2,633 pictures), RTX 4090, 1.7 hours, 29 December 2026. Scored on the 609 `vqa_val` pictures.
+
+| | Untrained | After training |
+|---|---|---|
+| mAP50 over 14 findings | 0.0005 | **0.139** (gate: 0.20) |
+| Findings caught at 1 false box per picture | 0% | 47% |
+| Asked for one finding that is there (703 questions): best box right | 0.1% | 70% |
+| Mean overlap (IoU) of that box | 0.04 | 0.60 |
+| Tells present from absent findings (AUC) | 0.48 | 0.81 |
+| Tells right from left (AUC) | 0.48 | 0.58 |
+
+| Finding | AP50 |
+|---|---|
+| Aortic enlargement | 0.72 |
+| Cardiomegaly | 0.53 |
+| Nodule/Mass | 0.34 |
+| Pleural effusion, Pulmonary fibrosis, Lung Opacity | 0.09 |
+| Infiltration | 0.06 |
+| Pleural thickening | 0.02 |
+| Calcification, ILD, Other lesion | below 0.01 |
+| Atelectasis, Consolidation, Pneumothorax | 0 |
+
+- mAP50 grew until epoch 8 (0.137) and then stood still, which is also when the learning rate gets small.
+- At IoU 0.4 it is almost the same (0.144), so the boxes are not merely a little off.
+- It hardly understands a side in the question. The app must not rely on "kanan" or "kiri" in a search.
+
 ## Two faults in transformers 5.27.1, both handled in `model.py`
 
 1. **Loss.** With more than two pictures that are asked for different things, the loss took the phrases of the wrong picture. One method is replaced; a test covers it.
@@ -108,9 +136,9 @@ On `vqa_val` only, until Phase 5:
 |---|---|---|
 | 1. Switch training, calibration and service to the model | Laptop | Done |
 | 2. Check that it learns, and time it | Laptop | See above and `status.md` |
-| 3. Long training of both folds | RunPod, `runpod.md` | Waits for the owner's yes |
+| 3. Long training of both folds | RunPod, `runpod.md` | First half done, second half running (29 December) |
 | 4. Calibrate, then **Cari di foto** in the app | Laptop, free | After 3 |
-| 5. MedGemma: the senior's trained model, else the untrained one, else train it | RunPod | Waits for the owner |
+| 5. MedGemma: the senior's trained model, else the untrained one, else train it | RunPod | Untrained one in the app, see `models.md` |
 
 ## Open point
 

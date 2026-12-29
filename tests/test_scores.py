@@ -190,3 +190,20 @@ def test_as_images_merges_and_keeps_the_truth(tmp_path):
     item = Item("a", tmp_path, 700, 700, (0,), (BOX,), False)
     (image,) = as_images([item], [[[(A, 0.8, BOX)]], [[(A, 0.4, BOX)]]])
     assert image.truth == [(A, BOX)] and image.predicted[0][1] == pytest.approx(0.6)
+
+
+def test_diagnosis_tells_a_wrong_name_from_a_wrong_place():
+    from cxr.detector.diagnose import one_name, present_auc, summary
+    from cxr.eval.metrics import DetectionImage
+
+    box, far = (0.0, 0.0, 10.0, 10.0), (50.0, 50.0, 60.0, 60.0)
+    images = [
+        DetectionImage([("ILD", box)], [("Infiltration", 0.9, box)], False),  # right place
+        DetectionImage([("ILD", box)], [("ILD", 0.8, far)], False),  # right name
+        DetectionImage([], [], True),
+    ]
+    result = summary(images)
+    assert result["findings"]["ILD"]["ap50"] == 0 and result["ap50_any_name"] > 0
+    assert one_name(images)[0].truth[0][0] == one_name(images)[0].predicted[0][0]
+    assert present_auc(images, "ILD") == 0.75  # one of two is scored above the normal picture
+    assert result["findings"]["ILD"]["boxes"] == 2
