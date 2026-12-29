@@ -159,3 +159,32 @@ def test_every_answer_in_training_begins_like_this():
     answer = VlmAnswer(status="ada", jawaban="Ya.", alasan="", temuan_id=["F1"])
     assert dump_vlm_answer(answer).startswith(BEGINNING)
     assert all(f'"{key}"' in SYSTEM for key in VlmAnswer.model_fields)
+
+
+def test_scores_of_yes_no_answers():
+    from cxr.checker import CheckedAnswer
+    from cxr.data.vqa_build import VqaRow
+    from cxr.vlm.evaluate import draw, score
+
+    def row(n, stratum):
+        status = "ada" if stratum == "present" else "tidak_ada"
+        target = VlmAnswer(status=status, jawaban="x", alasan="", temuan_id=[])
+        return VqaRow(f"{n}", f"image{n}", "id", "Is_there", "ILD", "?", target, stratum)
+
+    def said(status, flag=None):
+        answer = status and VlmAnswer(status=status, jawaban="x", alasan="", temuan_id=[])
+        state = "ok" if status else "error"
+        return CheckedAnswer(
+            state=state, answer=answer, boxes=[], flag=flag, flag_reason=None, dropped_ids=[]
+        )
+
+    kinds = ["present"] * 40 + ["absent_abnormal"] * 20 + ["normal"] * 20
+    rows = [row(n, s) for n, s in enumerate(kinds)]
+    chosen = draw(rows, 8)
+    assert [r.stratum for r in chosen] == ["present"] * 4 + ["absent_abnormal"] * 2 + ["normal"] * 2
+    # All four "yes" are right, one invalid and one flagged wrong "yes" among the "no".
+    answers = [said("ada")] * 4 + [said("ada", "perlu ditinjau"), said("tidak_ada")]
+    result = score(chosen, [*answers, said(None), said("tidak_ada")])
+    assert result["sensitivity"] == 1 and result["specificity"] == 0.5
+    assert result["balanced_accuracy"] == 0.75 and result["valid_rate"] == 7 / 8
+    assert result["right_when_flagged"] == 0 and result["right_without_flag"] == 6 / 7

@@ -34,7 +34,8 @@ The app starts the service itself:
 | 413 | `too_large` | Over 200 MB |
 | 415 | `not_an_image` | Not PNG, JPEG or DICOM, or broken |
 | 422 | `unsupported_image` / `invalid` | A DICOM without one greyscale picture / a request that breaks the contract |
-| 503 | `no_model` | This model is not installed or trained yet |
+| 503 | `no_model` | This model is not installed yet |
+| 503 | `no_room` | Other programs use too much of the graphics card for an answer |
 
 "Original pixels" are those of the DICOM pixel matrix, or of a PNG/JPEG **after** its EXIF orientation.
 
@@ -44,7 +45,7 @@ The app starts the service itself:
 {"status": "ok", "models": {"detector": null, "vlm": null}}
 ```
 
-A model is a name with version, or `null` while there is none.
+A model is a name with version, or `null` while there is none. A name with `untrained` in it makes the app warn.
 
 ## POST /study
 
@@ -78,7 +79,8 @@ Reads one file. Fast, no model.
 ## POST /detect
 
 `image` -> `DetectorOutput` (contract A), with the same size and `midline_px` as `/study`; the app refuses anything else. `detector` holds the version that found this and stays
-in every saved review. 503 `no_model` until the detector is trained.
+in every saved review. 503 `no_model` while no version is stored. The service remembers the boxes of the last 200 pictures, so
+that an answer is about the boxes on the screen.
 
 ## POST /analyze
 

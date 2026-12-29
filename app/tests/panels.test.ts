@@ -8,6 +8,7 @@ import type { DetectorOutput, Study } from '../src/lib/contracts';
 import type { Desktop } from '../src/lib/desktop';
 import { startHistory } from '../src/lib/history';
 import { addAiFindings, EMPTY } from '../src/lib/review';
+import { UNTRAINED_TEXT } from '../src/lib/text';
 import { Workspace } from '../src/lib/workspace.svelte';
 import python from './fixtures/contracts.json';
 
@@ -118,5 +119,25 @@ describe('save state', () => {
     expect(bar(clean)).toContain('Belum ada tinjauan tersimpan');
     clean.saved = { revision: 2, at: new Date().toISOString(), status: 'final', reviewer: 'dr. A' };
     expect(bar(clean)).toMatch(/Selesai ditinjau, dr\. A/);
+  });
+});
+
+describe('untrained models', () => {
+  const old = 'mm-gdino-t-untrained-20261229';
+  it('old boxes keep their warning after a switch to a trained model', () => {
+    const ws = workspace();
+    ws.models = { detector: 'mm-gdino-t-fold0-fold1-20261229', vlm: null };
+    expect(findings(ws)).not.toContain(UNTRAINED_TEXT.findings);
+    ws.ai = { ...ws.ai!, detector: old };
+    expect(findings(ws)).toContain(UNTRAINED_TEXT.findings);
+  });
+
+  it('answers', () => {
+    const ws = workspace();
+    const panel = () => render(AskPanel, { props: { ws, onrestart: noop } }).body;
+    ws.models = { detector: old, vlm: 'medgemma-1.5-4b-untrained-20261229' };
+    expect(panel()).toContain(UNTRAINED_TEXT.ask);
+    ws.models = { detector: old, vlm: 'ft-r2-20270105' };
+    expect(panel()).not.toContain(UNTRAINED_TEXT.ask);
   });
 });

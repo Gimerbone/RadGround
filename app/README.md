@@ -3,8 +3,8 @@
 The doctor's screen of the CXR assistant: find an X-ray on the home screen, open it (DICOM, PNG, JPEG), correct the AI's boxes and
 findings or draw new ones, and save the review. Or open many at once: the AI goes through them in the
 background and puts them in a reading order. The app starts the Python service in `src/cxr/api` and talks
-to it as described in [API.md](API.md). Without a trained model, everything except automatic findings and
-question answering works.
+to it as described in [API.md](API.md). Which models it uses, and how to switch them: [docs/models.md](../docs/models.md). Without a model,
+everything except automatic findings and question answering works.
 
 Research prototype. Not for diagnosis.
 
@@ -69,6 +69,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 npm run build
 npm run e2e           # drives the built page in Edge
 npm run e2e -- app    # drives the built desktop app; opens windows
+node e2e/run.mjs app 'the real models'   # the same with the stored models; needs the graphics card
 ```
 
 `npm run e2e -- app` also answers the real Windows dialogs (`e2e/dialog.ps1`). `npm run e2e` runs the real service with a test folder for its reviews and pictures it draws itself. Some
@@ -108,6 +109,9 @@ out of step.
 - **Svelte 5, no component library, system fonts.** Valibot checks responses without `eval`, which the CSP
   forbids.
 - **No installer yet** (`bundle.active` is false), so nothing is downloaded or signed.
+
+- **An untrained model is always announced**, above the boxes, the answers and the list. The app reads it from the
+  version's name, which every saved review keeps.
 
 ## Privacy
 

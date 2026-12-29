@@ -351,6 +351,43 @@ export const flows = {
     await stop();
   },
 
+  /** The models that the app really uses, on a synthetic picture. Nothing is saved here: that would
+   * go to the reviews of the real doctors. */
+  async 'the real models'({ open, repo, file, check, shot }) {
+    const { page, stop } = await open({ CXR_HOME: repo });
+    const seconds = async (what) => {
+      const start = Date.now();
+      await what();
+      return ((Date.now() - start) / 1000).toFixed(1);
+    };
+    const found = page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan apa pun/ });
+    await load(page, file('rahasia_uji.dcm'));
+    console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, the first time');
+    await shot(page, '70-real-findings');
+    const warned = await page.getByText('Model penanda belum dilatih').count();
+
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    for (const [number, question] of ['Apakah ada efusi pleura?', 'Apakah jantung membesar?', 'Apa saja kelainan pada foto ini?'].entries()) {
+      await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
+      await page.keyboard.press('Enter');
+      const answered = page.locator('.answer', { hasText: question }).or(page.locator('.content [role=alert]'));
+      console.log('       answer after', await seconds(() => answered.first().waitFor({ timeout: 90000 })), 's');
+      check(question, await page.locator('.answer .status').isVisible(), await page.innerText('.content'));
+      await shot(page, `7${number + 1}-real-answer`);
+    }
+    const warnedToo = await page.getByText('Model belum dilatih untuk pertanyaan ini').count();
+    await load(page, file('sintetis.png'));
+    await page.getByRole('tab', { name: 'Temuan' }).click();
+    await page.waitForFunction(() => document.querySelector('header p')?.innerText.startsWith('Foto PNG'));
+    console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, while MedGemma has the graphics card');
+    await page.getByRole('button', { name: 'Pengaturan' }).click();
+    await shot(page, '74-real-settings');
+    const [boxes, answers] = await page.locator('dialog dd').allInnerTexts();
+    check('a warning about the boxes only when they need one', warned === (boxes.includes('untrained') ? 1 : 0), boxes);
+    check('and about the answers', warnedToo === (answers.includes('untrained') ? 1 : 0), answers);
+    await stop();
+  },
+
   async 'demo'({ open, file, check, shot }) {
     const { page, stop } = await open();
     await page.getByRole('button', { name: 'Pengaturan' }).click();

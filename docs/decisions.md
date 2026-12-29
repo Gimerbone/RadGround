@@ -45,6 +45,10 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 38 | The training runs on an RTX 4090, 10 epochs per fold instead of 12, in full precision | The owner said "start the training" on 29 December 2026. The A40 was gone. Ten epochs keep the cost near the estimate given to the owner. Rounding makes the learning direction less exact and saves only 8% |
 | 39 | The app keeps the paths of the last 20 pictures and of the chosen folder on this computer | Needed for the home screen that the owner asked for on 29 December 2026. File names may hold patient names, so nothing else is stored and the doctor can empty the list. The review screen still hides names |
 | 40 | Choosing a folder shows its files first. "Tinjau N foto" opens them all as a list | Before, the AI started on the whole folder at once |
+| 41 | Both models are in the app before any training, with a warning, as versions that can be switched | The owner's request on 29 December 2026: see how they work in the system, adjust, and switch to the fine-tuned ones later. The untrained grounding model shows raw scores from 0.30, which mean nothing |
+| 42 | MedGemma runs through transformers in 4 bits, not through llama.cpp | A LoRA training can be used as it comes, with the same rounding and prompt as in training |
+| 43 | The answer is started for the model with `{"status":` | MedGemma as published otherwise writes a list of objects, and every answer was invalid. Invalid text is still never repaired |
+| 44 | The code is public at github.com/Gimerbone/RadGround. A check runs before every push, and commits use GitHub's no-reply address | The owner's request on 29 December 2026. No X-ray data, image IDs or secrets may be published |
 
 ## Owner's answers
 

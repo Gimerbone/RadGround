@@ -5,7 +5,10 @@
  *   npm run e2e            the built page in Edge
  *   npm run e2e -- app     the built desktop app (npm run tauri build -- --no-bundle first)
  *
- * Both can run at the same time.
+ * A story by its name:    node e2e/run.mjs app 'the real models'
+ * That one needs the stored models and the graphics card, so it only runs when asked for.
+ *
+ * Both kinds can run at the same time.
  *
  * Needs uv, Edge, and a finished `npm run build`. Everything it writes goes to e2e/work.
  */
@@ -118,6 +121,7 @@ let failures = 0;
 const tools = {
   open,
   inApp,
+  repo: REPO,
   clickClose,
   answerDialog,
   servicesLeft,
@@ -136,7 +140,7 @@ prepare();
 const server = inApp ? null : await preview({ root: path('..'), logLevel: 'error' });
 const wanted = process.argv[3];
 for (const [name, flow] of Object.entries(flows)) {
-  if (wanted && name !== wanted) continue;
+  if (wanted ? name !== wanted : name === 'the real models') continue;
   console.log(name);
   rmSync(SAVED, { recursive: true, force: true }); // each story starts without reviews
   rmSync(APP_DATA, { recursive: true, force: true }); // and without recent files
