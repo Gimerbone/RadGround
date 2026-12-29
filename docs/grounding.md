@@ -74,42 +74,47 @@ Can the complete recipe (varied pictures, mixed questions) master a few pictures
 
 It learns, but slowly at first. One round over a training fold is about 320 updates, so twelve rounds are about 3,800.
 
-## Trained: first half
+## Trained: both halves
 
-10 epochs on fold 0 (2,541 pictures), RTX 4090, 1.7 hours, 29 December 2026. Scored on the 609 `vqa_val` pictures.
+10 epochs each, RTX 4090, 29 December 2026: fold 0 on 2,541 pictures (1.7 hours), fold 1 on 2,633 (1.8 hours). Scored on the 609 `vqa_val` pictures. The app uses both together: it averages their boxes.
 
-| | Untrained | After training |
-|---|---|---|
-| mAP50 over 14 findings, as the app shows the boxes | 0.0005 | **0.187** (gate: 0.20) |
-| Findings caught at 1 false box per picture | 0% | 53% |
-| Asked for one finding that is there (703 questions): best box right | 0.1% | 70% |
-| Mean overlap (IoU) of that box | 0.04 | 0.60 |
-| Tells present from absent findings (AUC) | 0.48 | 0.81 |
-| Tells right from left (AUC) | 0.48 | 0.58 |
+| | Untrained | Fold 0 | Fold 1 | **Both, in the app** |
+|---|---|---|---|---|
+| mAP50 over 14 findings, as the app shows the boxes | 0.0005 | 0.187 | 0.194 | **0.202** (gate: 0.20) |
+| Findings caught at 1 false box per picture | 0% | 53% | 55% | 55% |
+| Asked for one finding that is there (703 questions): best box right | 0.1% | 70% | 68% | |
+| Mean overlap (IoU) of that box | 0.04 | 0.60 | 0.59 | |
+| Tells present from absent findings (AUC) | 0.48 | 0.81 | 0.75 | |
+| Tells right from left (AUC) | 0.48 | 0.58 | 0.58 | |
 
-**In the app** (threshold 0.32, chosen on `vqa_val`): it finds 47% of the radiologists' boxes, 63% of the boxes it shows are right, and 19% of the normal pictures get a box. A score of 0.7 means that about 7 of 10 such boxes are right.
+**It passes the gate only just.** The 95% range of 0.202 is 0.185 to 0.236 (200 bootstrap samples of the pictures), so another set of pictures could give a number below 0.20. `vqa_val` also chose the best epoch of each half, which flatters all of these numbers a little. Both together are better than fold 0 alone by 0.004 to 0.026.
 
-The training log says 0.139 for the same model. It scores the raw boxes, and the model often draws two around one finding, of which one counts as false. The app joins them (`scores.merge`, written before the training). Both ways on the same boxes: 0.137 and 0.187. **Compare only numbers of the same kind.**
+**In the app** (threshold 0.35, chosen on `vqa_val`): it finds 47% of the radiologists' boxes, 64% of the boxes it shows are right, and 19% of the normal pictures get a box. With fold 0 alone it was 47%, 63% and 19%, so in daily use the second half changes little. Scores can be read as chances up to about 0.55 (0.55 means 53% right). Above that they are too modest: 0.65 means 76% right.
 
-| Finding | AP50 raw | AP50 as in the app |
-|---|---|---|
-| Cardiomegaly | 0.53 | 0.76 |
-| Aortic enlargement | 0.72 | 0.75 |
-| Nodule/Mass | 0.32 | 0.37 |
-| Pleural effusion | 0.09 | 0.23 |
-| Pulmonary fibrosis | 0.09 | 0.22 |
-| Infiltration, Lung Opacity | 0.07 | 0.11 |
-| Pleural thickening | 0.02 | 0.03 |
-| Calcification | 0.01 | 0.02 |
-| ILD, Other lesion | below 0.01 | below 0.01 |
-| Atelectasis, Consolidation, Pneumothorax | 0 | 0 |
+The training log says 0.139 and 0.135 for the two halves. It scores the raw boxes, and the model often draws two around one finding, of which one counts as false. The app joins them (`scores.merge`, written before the training). Fold 0 both ways on the same boxes: 0.137 and 0.187. **Compare only numbers of the same kind.**
 
-- The raw score grew until epoch 8 (0.137) and then stood still, which is also when the learning rate gets small.
+| Finding | Boxes in `vqa_val` | AP50 fold 0 | AP50 fold 1 | AP50 both |
+|---|---|---|---|---|
+| Cardiomegaly | 170 | 0.76 | 0.80 | 0.82 |
+| Aortic enlargement | 216 | 0.75 | 0.75 | 0.76 |
+| Nodule/Mass | 48 | 0.37 | 0.39 | 0.40 |
+| Pulmonary fibrosis | 97 | 0.22 | 0.21 | 0.24 |
+| Pleural effusion | 44 | 0.23 | 0.20 | 0.24 |
+| Infiltration | 22 | 0.11 | 0.18 | 0.16 |
+| Lung Opacity | 35 | 0.11 | 0.09 | 0.13 |
+| Pleural thickening | 57 | 0.03 | 0.03 | 0.04 |
+| ILD | 22 | 0.01 | 0.04 | 0.02 |
+| Calcification | 20 | 0.02 | 0.02 | 0.02 |
+| Other lesion | 33 | 0.00 | 0.00 | 0.00 |
+| Atelectasis, Consolidation, Pneumothorax | 5, 11, 3 | 0 | 0 | 0 |
+
+- **Two findings carry the score.** Only the heart and the aorta are found reliably. Three findings are never found, and four more hardly ever.
+- The raw score stood still from epoch 8 (fold 0) and epoch 7 (fold 1), which is also when the learning rate gets small.
 - It hardly understands a side in the question. The app must not rely on "kanan" or "kiri" in a search.
 
-### Why it is below the gate
+### Why it is not better
 
-`cxr.detector.diagnose fold0`, 300 pictures each, duplicates joined as in the app:
+`cxr.detector.diagnose fold0` (fold 1 was not checked this way), 300 pictures each, duplicates joined as in the app:
 
 | | Pictures it trained on | Pictures it never saw |
 |---|---|---|
@@ -119,7 +124,7 @@ The training log says 0.139 for the same model. It scores the raw boxes, and the
 
 - **It is under-trained, not short of pictures.** A model that lacked data would do clearly better on the pictures it trained on. This one does not, so more training should help. The difference between the columns is chance: 300 pictures hold few boxes of most findings.
 - **The rarest findings were hardly practised.** Half a data set holds 25 boxes of pneumothorax, 19 of atelectasis and 41 of consolidation. The model gives them no useful score even on its own training pictures. Showing pictures with rare findings more often is the usual remedy.
-- **mAP50 counts all 14 findings the same,** and `vqa_val` has 3 boxes of pneumothorax, 5 of atelectasis and 11 of consolidation. One box more or less moves the mean visibly.
+- **mAP50 counts all 14 findings the same,** and three of them have 11 boxes or fewer in `vqa_val`. One box more or less moves the mean visibly.
 
 ## Two faults in transformers 5.27.1, both handled in `model.py`
 
@@ -155,8 +160,8 @@ On `vqa_val` only, until Phase 5:
 |---|---|---|
 | 1. Switch training, calibration and service to the model | Laptop | Done |
 | 2. Check that it learns, and time it | Laptop | See above and `status.md` |
-| 3. Long training of both folds | RunPod, `runpod.md` | First half done, second half running (29 December) |
-| 4. Calibrate, then **Cari di foto** in the app | Laptop, free | After 3 |
+| 3. Long training of both folds | RunPod, `runpod.md` | Done on 29 December, USD 3.53 |
+| 4. Calibrate, then **Cari di foto** in the app | Laptop, free | Calibrated and in the app. **Cari di foto** is not built |
 | 5. MedGemma: the senior's trained model, else the untrained one, else train it | RunPod | Untrained one in the app, see `models.md` |
 
 ## Open point

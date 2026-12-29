@@ -51,21 +51,21 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
 - **Home screen** (asked for on 29 December): recently opened files, the files of a chosen folder, and a search bar. Checked with the real Windows dialogs and across a restart.
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
-- **Both models work in the app since 29 December, untrained:** boxes, and questions with answers. The app says that they are untrained. Switching to trained versions: `models.md`.
+- **Both models work in the app since 29 December.** The boxes come from the trained grounding model (both halves). The answers come from MedGemma as published, and the app says that it is untrained. Switching versions: `models.md`.
 - **Batch review works:** a folder or several files become a list. The AI checks them in the background, and the list is ordered by the priorities a doctor set, then by score. Nothing is preset. Checked with 40 synthetic patients and with 500 small pictures.
-- **Ready for the detector:** after training, `cxr.detector.release` calibrates it and the app uses it. With untrained full-size models: 0.35 s per picture for two folds on the RTX 3050, about 3 s on the processor, 14 s for the first picture.
+- **Speed with both halves on the RTX 3050:** 14 s for the first picture, because the models are loaded then. When MedGemma holds the card, the boxes are computed on the processor and a picture takes about 14 s.
 
 ## Next: Phase 2, changed on 29 December 2026
 
 **The app must use a visual grounding model, so MM Grounding DINO Tiny replaces RT-DETRv2.** Reasons, measurements and training recipe: `grounding.md`.
 
 1. **Done, free:** training, calibration and the service use the grounding model. The learning check and its result are in `grounding.md`.
-2. **Running since 29 December, 03:22 UTC, after the owner's yes:** both folds on RunPod, 10 epochs each. Costs: `spend.md`. Steps and safety: `runpod.md`.
-3. Then, free: `cxr.detector.release fold0 fold1` for calibration and threshold on `vqa_val`, and **Cari di foto** in the app.
+2. **Done on 29 December for USD 3.53:** both folds on RunPod, 10 epochs each. **mAP50 0.202 against a gate of 0.20, so it passes only just** (95% range 0.185 to 0.236). Heart and aorta are found reliably; atelectasis, consolidation and pneumothorax never. Details: `grounding.md`.
+3. Calibrated and in the app. Open: more training, with rare findings shown more often, and **Cari di foto**.
 4. MedGemma 1.5 4B as published is in the app (`models.md`). For a trained one the owner asks a senior for a model already trained on Indo-CXR-VQA. Otherwise the untrained model, or more credit.
 
 The RunPod secret `hf_token` exists. The owner has accepted the MedGemma terms on Hugging Face (checked on 29 December).
 
 ## Not started
 
-Calibration on real results, "Cari di foto" and fine-tuning MedGemma.
+"Cari di foto", further training of the grounding model and fine-tuning MedGemma. The test pictures (`vqa_test`) are still locked.

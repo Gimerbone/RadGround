@@ -51,6 +51,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 44 | The code is public at github.com/Gimerbone/RadGround. A check runs before every push, and commits use GitHub's no-reply address | The owner's request on 29 December 2026. No X-ray data, image IDs or secrets may be published |
 | 45 | An answer whose status and words say the opposite is flagged, and the app shows "Tidak jelas" instead of a big "Ada" | Seen with MedGemma as published: "ada" above "Tidak ada kelainan yang terlihat". The checker compared answers only with the boxes |
 | 46 | mAP50 is reported with duplicates joined, as the app shows the boxes, and the raw number next to it | See `grounding.md`. The joining and its limit (IoU 0.55) were fixed before the training |
+| 47 | The app uses both trained halves together, although they pass the gate only just (0.202, 95% range 0.185 to 0.236) | Better than fold 0 alone on the same pictures, by 0.004 to 0.026. The price is time: about 14 s instead of 8 s per picture when MedGemma holds the card |
 
 ## Owner's answers
 
