@@ -1,11 +1,20 @@
-"""Does TorchXRayVision notice what the box model misses? (docs/second_opinion.md)
+"""Does a classifier notice what the box model misses? (docs/second_opinion.md)
 
     uv run --group train python -m cxr.detector.other_half rtdetr-fold0 rtdetr-fold1
-    uv run --group train python -m cxr.classifier.second_opinion rtdetr-fold0 rtdetr-fold1
+    uv run --group train python -m cxr.classifier.second_opinion rtdetr-fold0 rtdetr-fold1 \\
+        --classifier ready|rad-dino|medgemma|medsiglip|xrv [another ...]
+
+``ready`` is TorchXRayVision with its own 18 answers. The others are small classifiers that
+learned our findings (``cxr.classifier.trained``). Several are used together, one weight each.
 
 Looks only at pictures where the app would show no box of a finding, and compares three ways to
 say "possible" there: the box model's own best box below the threshold, the classifier, and both
 together. Every cut and weight is chosen on the pictures of one half and tested on the other.
+The last column is the 95% range of what the classifier adds to the AUC of the weak box.
+
+``--validation`` tests what the app would do on ``vqa_val``: both halves of the box model and of
+the classifiers together, with weights and cuts from the pictures above. ``vqa_val`` chose the
+epochs and the threshold of the box model, but nothing of the classifiers.
 Prints totals only and never loads the test pictures.
 """
 
@@ -15,6 +24,7 @@ import argparse
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -23,21 +33,19 @@ import torch
 from PIL import Image
 
 from cxr.classifier import xrv
-from cxr.data.annotations import truth_from_json
-from cxr.detector.data import MIN_READERS
+from cxr.classifier.metrics import auc
+from cxr.data.annotations import ImageTruth, truth_from_json
+from cxr.detector import kinds
+from cxr.detector.data import MIN_READERS, load_items
 from cxr.detector.other_half import images_of
+from cxr.detector.release import as_images, on_val
+from cxr.detector.scores import cross_calibrated
+from cxr.eval.metrics import DetectionImage
 from cxr.gates import ROOT, require
 from cxr.labels import FINDINGS
 
 # No output of its own; the nearest one was tried. The app would not use these.
 NEAREST = {"Aortic enlargement": ("Enlarged Cardiomediastinum",), "ILD": ("Fibrosis",)}
-
-
-def auc(sick: np.ndarray, healthy: np.ndarray) -> float:
-    """Chance that a picture with the finding scores higher than one without. Ties count half."""
-    order = np.sort(healthy)
-    below = np.searchsorted(order, sick, "left") + np.searchsorted(order, sick, "right")
-    return float(below.mean() / 2 / len(healthy))
 
 
 def log_odds(p: np.ndarray) -> np.ndarray:
@@ -59,23 +67,48 @@ def fitted(x: np.ndarray, sick: np.ndarray) -> Callable[[np.ndarray], np.ndarray
     return lambda new: np.c_[(new - mean) / sd, np.ones(len(new))] @ b
 
 
-def on_the_other_half(
-    x: np.ndarray, sick: np.ndarray, half: np.ndarray, alarms: float
-) -> tuple[float, int, int]:
-    """AUC, sick pictures caught and healthy ones caught, when ``alarms`` of the healthy may be."""
-    areas, right, wrong = [], 0, 0
+@dataclass(frozen=True)
+class Tested:
+    auc: float
+    caught: int  # sick pictures above the cut
+    false: int  # healthy ones
+    scores: np.ndarray
+
+
+def on_the_other_half(x: np.ndarray, sick: np.ndarray, half: np.ndarray, alarms: float) -> Tested:
+    """``alarms``: share of the healthy that may be above the cut in the half that chose it."""
+    areas, right, wrong, scores = [], 0, 0, np.zeros(len(x))
     for h in (0, 1):
         learn, test = half != h, half == h
         score = fitted(x[learn], sick[learn])
         cut = np.quantile(score(x[learn & ~sick]), 1 - alarms)
         s, there = score(x[test]), sick[test]
+        scores[test] = s
         areas.append(auc(s[there], s[~there]))
         right += int((s[there] > cut).sum())
         wrong += int((s[~there] > cut).sum())
-    return float(np.mean(areas)), right, wrong
+    return Tested(float(np.mean(areas)), right, wrong, scores)
 
 
-def classified(data: Path, ids: list[str]) -> dict[str, np.ndarray]:
+def gain(
+    old: np.ndarray, new: np.ndarray, sick: np.ndarray, half: np.ndarray, draws: int = 300
+) -> tuple[float, float]:
+    """95% range of the AUC of ``new`` minus that of ``old``, over other draws of pictures."""
+    rng, groups = np.random.default_rng(0), []
+    for h in (0, 1):
+        groups.append([np.flatnonzero((half == h) & (sick == there)) for there in (True, False)])
+    found = []
+    for _ in range(draws):
+        each = []
+        for there, absent in groups:
+            p, n = rng.choice(there, len(there)), rng.choice(absent, len(absent))
+            each.append(auc(new[p], new[n]) - auc(old[p], old[n]))
+        found.append(np.mean(each))
+    low, high = np.quantile(found, (0.025, 0.975))
+    return float(low), float(high)
+
+
+def ready_made(data: Path, ids: list[str]) -> dict[str, np.ndarray]:
     """The classifier's outputs per picture, kept because they take a minute and a half."""
     folder, kept = data / "classifier", data / "classifier/scores.npz"
     if kept.exists():
@@ -101,42 +134,107 @@ def classified(data: Path, ids: list[str]) -> dict[str, np.ndarray]:
     return dict(zip(ids, scores, strict=True))
 
 
+def second(data: Path, name: str, ids: list[str], split: str = "") -> dict[str, np.ndarray]:
+    """Per finding the log-odds of one classifier for these pictures. ``split``: "" or "val_"."""
+    if name == "ready":
+        rows = ready_made(data, ids)
+        out = {}
+        for finding in FINDINGS:
+            if outputs := xrv.MEANS.get(finding) or NEAREST.get(finding):
+                columns = [xrv.OUTPUTS.index(o) for o in outputs]
+                out[finding] = log_odds(np.array([rows[i][columns].max() for i in ids]))
+        return out
+    saved = np.load(data / "classifier" / f"trained-{name}.npz")
+    kept = saved[f"{split}ids"].tolist(), saved[f"{split}scores"]
+    rows = dict(zip(*kept, strict=True))
+    return {f: np.array([rows[i][k] for i in ids], float) for k, f in enumerate(FINDINGS)}
+
+
+def best_scores(images: list[DetectionImage]) -> dict[str, np.ndarray]:
+    """Per finding the score of the best box in every picture, 0 without one."""
+    best = {f: np.zeros(len(images)) for f in FINDINGS}
+    for n, image in enumerate(images):
+        for label, score, _ in image.predicted:
+            best[label][n] = max(best[label][n], score)
+    return best
+
+
+@dataclass(frozen=True)
+class Pictures:
+    ids: list[str]
+    boxes: dict[str, np.ndarray]  # finding -> best score
+    others: list[dict[str, np.ndarray]]  # classifiers, finding -> log-odds
+    truth: dict[str, ImageTruth]
+
+    def of(self, finding: str, threshold: float) -> tuple[np.ndarray, np.ndarray, list]:
+        """Without a box of the finding: which pictures, which are sick, and the signs."""
+        sick = np.array([finding in self.truth[i].present(MIN_READERS) for i in self.ids])
+        healthy = np.array([finding in self.truth[i].absent() for i in self.ids])
+        k = (self.boxes[finding] < threshold) & (sick | healthy)
+        signs = [log_odds(self.boxes[finding])] + [o[finding] for o in self.others if finding in o]
+        return k, sick[k], [x[k] for x in signs]
+
+
+def validate(old: Pictures, new: Pictures, threshold: float, alarms: float) -> None:
+    print(f"{len(new.ids)} validation pictures; cuts for {alarms:.0%} false alarms from the others")
+    print(f"{'':20} missed  noticed  false of healthy")
+    total = [0, 0, 0, 0]
+    for finding in FINDINGS:
+        _, sick, x = old.of(finding, threshold)
+        score = fitted(np.stack(x, 1), sick)
+        cut = np.quantile(score(np.stack(x, 1)[~sick]), 1 - alarms)
+        _, there, y = new.of(finding, threshold)
+        hint = score(np.stack(y, 1)) > cut
+        row = there.sum(), (hint & there).sum(), (hint & ~there).sum(), (~there).sum()
+        total = [a + int(b) for a, b in zip(total, row, strict=True)]
+        print(f"{finding:20} {row[0]:6} {row[1]:8} {row[2]:6} of {row[3]} ({row[2] / row[3]:.1%})")
+    print(f"{'all':20} {total[0]:6} {total[1]:8} {total[2]:6} of {total[3]}")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folds", nargs=2, help="both halves of one box model")
+    p.add_argument("--classifier", nargs="+", default=["ready"])
     p.add_argument("--threshold", type=float, default=0.19, help="from here the app shows a box")
     p.add_argument("--alarms", type=float, default=0.05, help="healthy pictures that may be hit")
+    p.add_argument("--validation", action="store_true")
     a = p.parse_args()
     require("dua_signed")
     data = ROOT / "data"
-    ids, best, half = [], [], []
-    for h, fold in enumerate(a.folds):
-        names, images = images_of(data, data / "detector" / fold)
-        ids += names
-        half += [h] * len(names)
-        for image in images:
-            top: dict[str, float] = {}
-            for label, score, _ in image.predicted:
-                top[label] = max(top.get(label, 0.0), score)
-            best.append(top)
-    rows, half = classified(data, ids), np.array(half)
     truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+    ids, images, half = [], [], []
+    for h, fold in enumerate(a.folds):
+        names, found = images_of(data, data / "detector" / fold)
+        ids, images, half = ids + names, images + found, half + [h] * len(names)
+    old = Pictures(ids, best_scores(images), [second(data, n, ids) for n in a.classifier], truth)
+    if a.validation:
+        ids = json.loads((data / "splits/vqa_val.json").read_text())
+        items = load_items(data, ids)
+        folders = [data / "detector" / fold for fold in a.folds]
+        side, device = kinds.settings_of(folders[0])["side"], torch.device("cuda")
+        found = [on_val(folder, items, side, device)[1] for folder in folders]
+        boxes = best_scores(cross_calibrated(as_images(items, found)))
+        others = [second(data, n, ids, "val_") for n in a.classifier]
+        validate(old, Pictures(ids, boxes, others, truth), a.threshold, a.alarms)
+        return
+    half = np.array(half)
     print(f"{len(ids)} pictures; caught at {a.alarms:.0%} false alarms (right among all alarms)")
-    print(f"{'':20} missed  {'weak box':>20} {'classifier':>20} {'both':>20}")
+    print(f"{'':20} missed  {'weak box':>16} {' + '.join(a.classifier):>20} {'with the box':>18}")
     for finding in FINDINGS:
-        sick = np.array([finding in truth[i].present(MIN_READERS) for i in ids])
-        healthy = np.array([finding in truth[i].absent() for i in ids])
-        box = np.array([top.get(finding, 0.0) for top in best])
-        k = (box < a.threshold) & (sick | healthy)
-        ways = {"weak box": [log_odds(box)]}
-        if outputs := xrv.MEANS.get(finding) or NEAREST.get(finding):
-            columns = [xrv.OUTPUTS.index(o) for o in outputs]
-            second = log_odds(np.array([rows[i][columns].max() for i in ids]))
-            ways |= {"classifier": [second], "both": [log_odds(box), second]}
-        line = f"{finding:20} {int((sick & k).sum()):6}  "
-        for x in ways.values():
-            area, right, wrong = on_the_other_half(np.stack(x, 1)[k], sick[k], half[k], a.alarms)
-            line += f" {area:5.2f} {right:4} ({right / max(1, right + wrong):4.0%})   "
+        k, sick, (box, *more) = old.of(finding, a.threshold)
+        ways = {"box": [box]}
+        if more:
+            ways |= {"classifier": more, "both": [box, *more]}
+        got = {
+            way: on_the_other_half(np.stack(x, 1), sick, half[k], a.alarms)
+            for way, x in ways.items()
+        }
+        line = f"{finding:20} {int(sick.sum()):6}  "
+        for t in got.values():
+            line += f" {t.auc:5.2f} {t.caught:4} ({t.caught / max(1, t.caught + t.false):4.0%})  "
+        if "both" in got:
+            low, high = gain(got["box"].scores, got["both"].scores, sick, half[k])
+            line += f" {low:+.2f} to {high:+.2f}"
         print(line)
 
 
