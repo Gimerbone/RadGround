@@ -12,6 +12,9 @@ const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string
   zone_mismatch: 'Tinggi (atas/bawah) yang disebut jawaban berbeda dari kotak yang dirujuk.',
   side_mismatch: 'Sisi yang disebut jawaban berbeda dari sisi kotak yang dirujuk.',
   model_unsure: 'Model tidak yakin dengan jawabannya.',
+  explanation_disagrees: 'Penjelasan MedGemma berlawanan dengan kotak AI. Jawabannya tetap mengikuti kotak.',
+  cannot_judge: 'AI penanda jarang atau tidak pernah menemukan jenis ini. Tidak ada kotak bukan berarti tidak ada kelainan.',
+  not_checked: 'Pertanyaan ini di luar 14 jenis temuan AI penanda, jadi jawaban MedGemma tidak bisa dicocokkan dengan kotak.',
 };
 
 export function flagOf(checked: CheckedAnswer): { title: string; explanation: string } | null {
@@ -22,9 +25,33 @@ export function flagOf(checked: CheckedAnswer): { title: string; explanation: st
   };
 }
 
-/** The big word above an answer. A model that contradicts itself has not said either. */
-export const headingOf = ({ answer, flag_reason }: CheckedAnswer) =>
-  answer === null ? 'Tidak ada jawaban' : flag_reason === 'contradicts_itself' ? 'Tidak jelas' : STATUS_TEXT[answer.status];
+/**
+ * The big word above an answer. A model that contradicts itself has not said either. When the
+ * boxes decide, "Tidak ditemukan" and not "Tidak ada": only a doctor can say that.
+ */
+export const headingOf = ({ answer, flag_reason, decided_by }: CheckedAnswer) =>
+  answer === null
+    ? 'Tidak ada jawaban'
+    : flag_reason === 'contradicts_itself'
+      ? 'Tidak jelas'
+      : (decided_by === 'boxes' ? BOXES_TEXT : STATUS_TEXT)[answer.status];
+
+const BOXES_TEXT: Record<VlmAnswer['status'], string> = {
+  ada: 'Ditemukan',
+  tidak_ada: 'Tidak ditemukan',
+  tidak_yakin: 'Tidak bisa dinilai',
+};
+
+export const DECIDED_TEXT: Record<CheckedAnswer['decided_by'], string> = {
+  boxes: 'Ditentukan dari kotak AI',
+  model: 'Dijawab MedGemma, tanpa kotak AI',
+};
+
+/** What "no box" is worth. */
+export const hitRateText = ({ label, found, images }: CheckedAnswer['hit_rates'][number]) =>
+  label === null
+    ? `Saat diuji, AI menandai sesuatu pada ${found} dari ${images} foto yang ada kelainannya.`
+    : `Saat diuji, AI menemukan ${label} pada ${found} dari ${images} foto yang memilikinya.`;
 
 const STATUS_TEXT: Record<VlmAnswer['status'], string> = {
   ada: 'Ada',
@@ -58,7 +85,7 @@ export const versionText = (version: string | null): string =>
 export const UNTRAINED_TEXT = {
   findings: 'Model penanda belum dilatih. Kotak AI ini hanya untuk mencoba aplikasi dan biasanya salah.',
   list: 'Model penanda belum dilatih. Temuan dan urutan AI hanya untuk mencoba aplikasi.',
-  ask: 'Model belum dilatih untuk pertanyaan ini. Jawabannya hanya untuk mencoba aplikasi.',
+  ask: 'Model bahasa belum dilatih khusus untuk aplikasi ini, jadi penjelasannya bisa keliru.',
 };
 
 export const sideText = (side: Finding['side']) => (side === 'tengah' ? 'garis tengah' : `${side} pasien`);

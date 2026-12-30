@@ -180,7 +180,7 @@ describe('demo', () => {
     expect((await demo.detect(picture, opened)).findings).toHaveLength(3);
     for (const question of DEMO_QUESTIONS) {
       const { vlm } = await demo.analyze(picture, question, opened);
-      if (vlm) expect([vlm.jawaban, vlm.alasan].every((text) => text.startsWith('[Demo]'))).toBe(true);
+      if (vlm) expect([vlm.jawaban, vlm.alasan].every((text) => !text || text.startsWith('[Demo]'))).toBe(true);
     }
   });
 

@@ -20,6 +20,7 @@ from cxr.detector.scores import (
     calibrate,
     choose,
     cross_calibrated,
+    hit_counts,
     merge,
     operating_points,
 )
@@ -138,10 +139,11 @@ def test_from_trained_folds_to_the_app(kinds_used, tmp_path, monkeypatch, capsys
     torch.manual_seed(0)
     models = {f"fold{n}": TINY[k]().eval() for n, k in enumerate(kinds_used)}
     images = simulated(300)
+    present = [{label for label, _ in image.truth} for image in images]
     folder = tmp_path / "detector"
     folder.mkdir()
-    release, _ = write(folder, models, 128, images, "x", max_false=5, max_normal=1)
-    again, _ = write(folder, models, 128, images, "x", max_false=5, max_normal=1)
+    release, _ = write(folder, models, 128, images, present, "x", max_false=5, max_normal=1)
+    again, _ = write(folder, models, 128, images, present, "x", max_false=5, max_normal=1)
     assert again["version"] == release["version"] + "-2"  # nothing is overwritten
     release = {**again, "threshold": 0.0}
     (folder / "release.json").write_text(json.dumps(release))
@@ -171,7 +173,8 @@ def test_from_trained_folds_to_the_app(kinds_used, tmp_path, monkeypatch, capsys
 def test_real_process_can_load_the_detector(tmp_path):
     """PyTorch once froze here, because another thread was waiting for the app to close."""
     (tmp_path / "detector").mkdir()
-    write(tmp_path / "detector", {"fold0": tiny()}, 128, simulated(100), "x", 5, 1)
+    models, images = {"fold0": tiny()}, simulated(100)
+    write(tmp_path / "detector", models, 128, images, [set()] * 100, "x", 5, 1)
     process = subprocess.Popen(
         [sys.executable, "-m", "cxr.api", "--saved", str(tmp_path)],
         env={**os.environ, "CXR_TOKEN": TOKEN, "CUDA_VISIBLE_DEVICES": "-1"},
@@ -221,3 +224,17 @@ def test_comparing_two_models_on_the_same_pictures():
     low, high = differences(blind, images, 20)
     assert 0 < low <= high <= 1
     assert summary(blind)["map50"] == 0 < summary(images)["map50"]
+
+
+def test_hit_counts_are_about_pictures_not_boxes():
+    here, there = (0, 0, 10, 10), (50, 50, 60, 60)
+    images = [
+        DetectionImage([("ILD", here), ("ILD", there)], [("ILD", 0.9, there), ("ILD", 0.8, here)]),
+        DetectionImage([("ILD", here)], [("ILD", 0.1, here), ("Cardiomegaly", 0.9, here)]),
+        DetectionImage([("Pneumothorax", here)], []),
+        DetectionImage([], [("ILD", 0.9, here)], is_normal=True),
+        DetectionImage([], []),  # marked by two radiologists, but not at the same place
+    ]
+    counts = hit_counts(images, [{"ILD"}, {"ILD"}, {"Pneumothorax"}, set(), {"ILD"}], 0.5)
+    assert counts["ILD"] == [1, 3] and counts["Pneumothorax"] == [0, 1]
+    assert counts["Cardiomegaly"] == [0, 0] and counts["any"] == [2, 4]

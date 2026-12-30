@@ -173,7 +173,7 @@ def fake_detector(fail=False):
             study.study_id, study.width, study.height, found, study.midline_px
         )
 
-    return service.Detector("uji", detect)
+    return service.Detector("uji", detect, hits={"Pleural effusion": (6, 10), "any": (9, 10)})
 
 
 def test_models(tmp_path):
@@ -182,20 +182,22 @@ def test_models(tmp_path):
         r = post(c, path, picture(), **form)
         assert (r.status_code, r.json()["code"]) == (503, "no_model")
 
-    good = {"status": "ada", "jawaban": "Ya.", "alasan": "", "temuan_id": ["F1"]}
-    answers = {0: "rusak", 1: json.dumps(good)}
-    answerer = service.Answerer("uji", lambda _s, _d, _q, n: answers[n])
+    good = {"status": "tidak_ada", "jawaban": "Tidak.", "alasan": "Terlihat cairan."}
+    answers = {0: "rusak", 1: json.dumps(good | {"temuan_id": []})}
+    answerer = service.Answerer("uji", lambda _s, _d, _q, n, _decided: answers[n])
     c = client(tmp_path, detector=fake_detector(), answerer=answerer)
     assert c.get("/health").json()["models"] == {"detector": "uji", "vlm": "uji"}
     got = post(c, "/detect", picture()).json()
     assert got["findings"][0]["side"] == "kanan" and got["detector"] == "uji"
     r = post(c, "/analyze", picture(), question="Apakah ada efusi pleura?").json()
-    assert (
-        r["detector"]["detector"] == "uji"
-        and r["vlm"] == good
-        and r["checked"]["state"] == "ok"
-        and r["checked"]["flag"] is None
-    )
+    assert r["detector"]["detector"] == "uji" and r["vlm"] == r["checked"]["answer"]
+    assert r["checked"]["decided_by"] == "boxes" and r["checked"]["flag"] is None
+    # The boxes decide, and only the reason is MedGemma's.
+    assert r["vlm"]["status"] == "ada" and r["vlm"]["temuan_id"] == ["F1"]
+    assert r["vlm"]["alasan"] == "Terlihat cairan."
+    r = post(c, "/analyze", picture(), question="Berapa umur pasien?").json()
+    assert r["vlm"] == good | {"temuan_id": []} and r["checked"]["decided_by"] == "model"
+    assert r["checked"]["flag_reason"] == "not_checked"
     for question in ("", "   ", "x" * 501):
         assert post(c, "/analyze", picture(), question=question).status_code == 422
     answers[1] = "rusak"

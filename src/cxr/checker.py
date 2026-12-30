@@ -1,6 +1,11 @@
-"""Contract C: does MedGemma's answer agree with the detector? Plain code, no model.
+"""Contract C: does what MedGemma says agree with the boxes? Plain code, no model.
 
-These cases go beyond the table in the handoff (see docs/decisions.md):
+``respond`` is what the app uses. For questions about findings the boxes decide (``cxr.decision``)
+and MedGemma only gives the reason, which is flagged when it says something else than the boxes.
+Other questions MedGemma answers by itself, always with a flag, because no box can support it.
+
+``check`` is for answers where MedGemma decides. These cases go beyond the table in the handoff
+(see docs/decisions.md):
 
 * The answer is ``ada`` without a usable citation although the detector DID find the class.
   "lokasi tidak ditemukan detektor" would be false there, so the flag is "perlu ditinjau".
@@ -20,6 +25,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from cxr.contracts import DetectorOutput, Finding, VlmAnswer, parse_vlm_answer
+from cxr.decision import Decision, HitRate, Hits, decide
 from cxr.labels import mentioned_findings
 
 DISCLAIMER = "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
@@ -35,6 +41,9 @@ Reason = Literal[
     "side_mismatch",
     "zone_mismatch",
     "model_unsure",
+    "explanation_disagrees",
+    "cannot_judge",
+    "not_checked",
 ]
 
 
@@ -49,12 +58,19 @@ class CheckedAnswer(BaseModel):
     flag: str | None
     flag_reason: Reason | None
     dropped_ids: list[str]
+    decided_by: Literal["boxes", "model"] = "model"
+    hit_rates: list[HitRate] = []
     disclaimer: str = DISCLAIMER
 
 
 _CLAUSE = re.compile(r"[.;,]|\b(?:tetapi|tapi|namun|but)\b", re.IGNORECASE)
 _YES = re.compile(r"\s*(?:ya|ada|yes)\b", re.IGNORECASE)
 _NEGATION = re.compile(r"\b(?:tidak|tanpa|bukan|no|not|without)\b", re.IGNORECASE)
+_ALL_CLEAR = re.compile(
+    r"\b(?:tidak|tanpa)\s+(?:(?:ada|tampak|terlihat|terdapat|ditemukan)\s+)?(?:kelainan|abnormal)"
+    r"|(?<!tidak )\bnormal\b",
+    re.IGNORECASE,
+)
 
 
 def _claimed_findings(text: str) -> set[str]:
@@ -63,6 +79,15 @@ def _claimed_findings(text: str) -> set[str]:
         label
         for clause in _CLAUSE.split(text)
         if not _NEGATION.search(clause)
+        for label in mentioned_findings(clause)
+    }
+
+
+def _denied_findings(text: str) -> set[str]:
+    return {
+        label
+        for clause in _CLAUSE.split(text)
+        if _NEGATION.search(clause)
         for label in mentioned_findings(clause)
     }
 
@@ -165,3 +190,71 @@ def answer_and_check(
     return CheckedAnswer(
         state="error", answer=None, boxes=[], flag=None, flag_reason=None, dropped_ids=[]
     )
+
+
+_ABOUT_THE_WORDS = ("contradicts_itself", "finding_mismatch", "model_unsure")
+
+
+def _reason_problem(decision: Decision, reason: str, detector: DetectorOutput) -> Reason | None:
+    """Does MedGemma's reason fit what the boxes decided? The most serious problem first."""
+    claimed, there = _claimed_findings(reason), {f.label for f in decision.boxes}
+    if decision.answer.status == "ada":
+        clear = decision.asked and _ALL_CLEAR.search(reason)
+        if (_denied_findings(reason) & there) - claimed or (clear and not claimed & there):
+            return "explanation_disagrees"
+    elif claimed & decision.asked or (claimed and not decision.asked):
+        return "explanation_disagrees"
+    if claimed - {f.label for f in detector.findings}:
+        return "finding_mismatch"
+    if there and _contradicted(("kanan", "kiri"), (reason,), {f.side for f in decision.boxes}):
+        return "side_mismatch"
+    if there and _contradicted(("atas", "bawah"), (reason,), {f.zone for f in decision.boxes}):
+        return "zone_mismatch"
+    return None
+
+
+def _decided(decision: Decision, reason: str, detector: DetectorOutput) -> CheckedAnswer:
+    if decision.answer.status == "tidak_yakin":
+        problem: Reason | None = "cannot_judge"
+    else:
+        problem = _reason_problem(decision, reason, detector)
+    return CheckedAnswer(
+        state="ok",
+        answer=decision.answer.model_copy(update={"alasan": reason}),
+        boxes=decision.boxes,
+        flag=FLAG_REVIEW if problem else None,
+        flag_reason=problem,
+        dropped_ids=[],
+        decided_by="boxes",
+        hit_rates=decision.hit_rates,
+    )
+
+
+def respond(
+    generate: Callable[[int, VlmAnswer | None], str],
+    detector: DetectorOutput,
+    question: str,
+    hits: Hits,
+    max_tries: int = 2,
+) -> CheckedAnswer:
+    """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason.
+
+    Without a valid reason the answer of the boxes still stands. When the boxes cannot judge,
+    MedGemma is not asked: its reason would sound like an answer.
+    """
+    decision = decide(question, detector, hits)
+    if decision is None:
+        result = answer_and_check(lambda n: generate(n, None), detector, question, max_tries)
+        if result.answer is None or result.flag_reason in _ABOUT_THE_WORDS:
+            return result
+        # Boxes that the answer does not cite neither support nor contradict it.
+        cited = [f for f in result.boxes if f.id in result.answer.temuan_id]
+        update = {"boxes": cited, "flag": FLAG_REVIEW, "flag_reason": "not_checked"}
+        return result.model_copy(update=update)
+    if decision.answer.status == "tidak_yakin":
+        return _decided(decision, "", detector)
+    for attempt in range(max_tries):
+        parsed = parse_vlm_answer(generate(attempt, decision.answer))
+        if parsed is not None:
+            return _decided(decision, parsed.alasan.strip(), detector)
+    return _decided(decision, "", detector)

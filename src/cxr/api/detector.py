@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from cxr import releases
 from cxr.api.study import Study
 from cxr.contracts import DetectorOutput, build_detector_output
+from cxr.decision import Hits
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,7 @@ class Detector:
     version: str
     detect: Callable[[Study], DetectorOutput]  # calibrated, and cut at the threshold
     make_room: Callable[[], None] = lambda: None  # leave the graphics card to another model
+    hits: Hits = field(default_factory=dict)  # how often it finds each finding
 
 
 def load_detector(folder: Path) -> Detector | None:
@@ -43,4 +45,4 @@ def load_detector(folder: Path) -> Detector | None:
                 model.to("cpu")
             torch.cuda.empty_cache()
 
-    return Detector(release["version"], detect, make_room)
+    return Detector(release["version"], detect, make_room, release.get("hits") or {})

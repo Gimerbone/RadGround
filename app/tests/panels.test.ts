@@ -55,6 +55,9 @@ describe('answer', () => {
     ['zone_mismatch', 'Perlu ditinjau'],
     ['model_unsure', 'Perlu ditinjau'],
     ['contradicts_itself', 'Perlu ditinjau'],
+    ['explanation_disagrees', 'Perlu ditinjau'],
+    ['cannot_judge', 'Perlu ditinjau'],
+    ['not_checked', 'Perlu ditinjau'],
   ] as const)('%s: the flag comes before the answer', (reason, title) => {
     const html = answer(reason);
     expect(html).toContain('role="alert"');
@@ -62,11 +65,27 @@ describe('answer', () => {
     expect(html.indexOf(title)).toBeLessThan(html.lastIndexOf('Pertanyaan uji?'));
   });
 
-  it.each(['agree', 'agree_no'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
+  it.each(['agree', 'agree_no', 'boxes_yes', 'boxes_no'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
 
   it('a model that contradicts itself gets no big "Ada"', () => {
     expect(answer('agree')).toMatch(/class="status[^>]*>Ada</);
     expect(answer('contradicts_itself')).toMatch(/class="status[^>]*>Tidak jelas</);
+  });
+
+  it('says who decided, and a "no" of the boxes never sounds like a finding of a doctor', () => {
+    const headed = (name: Case, heading: string) => expect(answer(name)).toMatch(new RegExp(`class="status[^>]*>${heading}<`));
+    headed('boxes_yes', 'Ditemukan');
+    headed('boxes_no', 'Tidak ditemukan');
+    headed('cannot_judge', 'Tidak bisa dinilai');
+    headed('explanation_disagrees', 'Ditemukan'); // the explanation does not change what the boxes say
+    expect(answer('boxes_yes')).toContain('Ditentukan dari kotak AI');
+    expect(answer('not_checked')).toContain('Dijawab MedGemma, tanpa kotak AI');
+  });
+
+  it('says what "no box" is worth', () => {
+    expect(answer('boxes_no')).toContain('AI menemukan Pulmonary fibrosis pada 37 dari 93 foto');
+    expect(answer('cannot_judge')).toContain('AI menemukan Pneumothorax pada 0 dari 5 foto');
+    expect(answer('boxes_yes')).not.toContain('Saat diuji');
   });
 
   it('an invalid model answer is not an answer', () => expect(answer('invalid')).toContain('Model tidak memberi jawaban yang sah'));

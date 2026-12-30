@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cxr.contracts import DetectorOutput
+from cxr.contracts import DetectorOutput, VlmAnswer, dump_vlm_answer
 from cxr.geometry import px_to_prompt
 
 SYSTEM = (
@@ -22,7 +22,19 @@ SYSTEM = (
 # Every answer begins like this (``dump_vlm_answer``), so the model only has to go on from here.
 # Without it, MedGemma as published writes a list of objects.
 BEGINNING = '{"status":'
+# When the boxes have decided (``cxr.decision``), MedGemma only goes on from ``"alasan": "``.
+EXPLAIN = (
+    "Status dan jawaban sudah ditentukan dari kotak detektor. Tulis hanya alasannya: satu atau dua "
+    "kalimat tentang tanda yang terlihat pada gambar."
+)
 NO_DETECTIONS = "Temuan detektor: tidak ada."
+
+
+def beginning(decided: VlmAnswer | None) -> str:
+    if decided is None:
+        return BEGINNING
+    whole = dump_vlm_answer(decided.model_copy(update={"alasan": ""}))
+    return whole[: whole.rindex('", "temuan_id"')]
 
 
 def findings_block(detector: DetectorOutput) -> str:
@@ -37,13 +49,15 @@ def findings_block(detector: DetectorOutput) -> str:
     return "\n".join(lines)
 
 
-def user_text(question: str, detector: DetectorOutput | None) -> str:
+def user_text(question: str, detector: DetectorOutput | None, decided: bool = False) -> str:
     """``detector=None`` is the image-only condition (Phase 3 and run R4)."""
-    asked = f"Pertanyaan: {question.strip()}"
+    asked = f"Pertanyaan: {question.strip()}" + (f"\n\n{EXPLAIN}" if decided else "")
     return asked if detector is None else f"{findings_block(detector)}\n\n{asked}"
 
 
-def messages(image, question: str, detector: DetectorOutput | None) -> list[dict]:
+def messages(
+    image, question: str, detector: DetectorOutput | None, decided: bool = False
+) -> list[dict]:
     """The conversation for the model's own chat template, picture first."""
     return [
         {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
@@ -51,7 +65,7 @@ def messages(image, question: str, detector: DetectorOutput | None) -> list[dict
             "role": "user",
             "content": [
                 {"type": "image", "image": image},
-                {"type": "text", "text": user_text(question, detector)},
+                {"type": "text", "text": user_text(question, detector, decided)},
             ],
         },
     ]

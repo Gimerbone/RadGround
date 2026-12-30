@@ -86,8 +86,15 @@ that an answer is about the boxes on the screen.
 
 `image` and `question` (1 to 500 characters) -> contracts A, B and C together:
 `{"detector": DetectorOutput, "vlm": VlmAnswer | null, "checked": CheckedAnswer}`. 503 `no_model` until both models exist.
-`vlm` is `null` when the model gave no valid answer twice; `checked.state` is then `"error"`. Numbers are not
-rounded: the app recomputes `side` and `zone` from the box.
+Numbers are not rounded: the app recomputes `side` and `zone` from the box.
+
+- **`checked.decided_by` is `boxes` for questions about the 14 findings.** `status` and `jawaban` then come from the boxes
+  (`cxr/decision.py`) and only `alasan` from MedGemma; `vlm` repeats this answer. No box means `tidak_ada`, or `tidak_yakin`
+  with `cannot_judge` for findings that the box model shows on fewer than 1 in 5 of the pictures that have them.
+- `checked.hit_rates` says what a missing box is worth: `{"label": "Pulmonary fibrosis", "found": 37, "images": 93}`, `label`
+  `null` for a question about any finding. Empty when everything asked about was found.
+- It is `model` for every other question. MedGemma then answers alone, always with a flag (`not_checked` if nothing
+  worse). `vlm` is its own answer, or `null` when it gave no valid one twice; `checked.state` is then `"error"`.
 
 ## Reviews: the doctor's version
 

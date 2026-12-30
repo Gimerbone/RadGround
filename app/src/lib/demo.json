@@ -101,8 +101,8 @@
     },
     "vlm": {
      "status": "ada",
-     "jawaban": "[Demo] Ya, tampak efusi pleura di sisi kanan bawah.",
-     "alasan": "[Demo] Temuan F1 berada di sisi kanan pasien, bagian bawah.",
+     "jawaban": "[Demo] Tampak Pleural effusion (sisi kanan, zona bawah).",
+     "alasan": "[Demo] Sudut kostofrenikus kanan tampak tumpul.",
      "temuan_id": [
       "F1"
      ]
@@ -111,8 +111,8 @@
      "state": "ok",
      "answer": {
       "status": "ada",
-      "jawaban": "[Demo] Ya, tampak efusi pleura di sisi kanan bawah.",
-      "alasan": "[Demo] Temuan F1 berada di sisi kanan pasien, bagian bawah.",
+      "jawaban": "[Demo] Tampak Pleural effusion (sisi kanan, zona bawah).",
+      "alasan": "[Demo] Sudut kostofrenikus kanan tampak tumpul.",
       "temuan_id": [
        "F1"
       ]
@@ -135,6 +135,8 @@
      "flag": null,
      "flag_reason": null,
      "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -191,18 +193,22 @@
      ]
     },
     "vlm": {
-     "status": "tidak_ada",
-     "jawaban": "[Demo] Tidak tampak pembesaran jantung.",
+     "status": "ada",
+     "jawaban": "[Demo] Tampak Cardiomegaly (garis tengah, zona tengah).",
      "alasan": "[Demo] Bayangan jantung tampak normal.",
-     "temuan_id": []
+     "temuan_id": [
+      "F2"
+     ]
     },
     "checked": {
      "state": "ok",
      "answer": {
-      "status": "tidak_ada",
-      "jawaban": "[Demo] Tidak tampak pembesaran jantung.",
+      "status": "ada",
+      "jawaban": "[Demo] Tampak Cardiomegaly (garis tengah, zona tengah).",
       "alasan": "[Demo] Bayangan jantung tampak normal.",
-      "temuan_id": []
+      "temuan_id": [
+       "F2"
+      ]
      },
      "boxes": [
       {
@@ -220,8 +226,10 @@
       }
      ],
      "flag": "perlu ditinjau",
-     "flag_reason": "detector_disagrees",
+     "flag_reason": "explanation_disagrees",
      "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -279,8 +287,8 @@
     },
     "vlm": {
      "status": "ada",
-     "jawaban": "[Demo] Nodul berada di sisi kanan.",
-     "alasan": "[Demo] Mengacu pada temuan F3.",
+     "jawaban": "[Demo] Tampak Nodule/Mass (sisi kiri, zona atas).",
+     "alasan": "[Demo] Tampak bayangan bulat kecil di paru kanan.",
      "temuan_id": [
       "F3"
      ]
@@ -289,8 +297,8 @@
      "state": "ok",
      "answer": {
       "status": "ada",
-      "jawaban": "[Demo] Nodul berada di sisi kanan.",
-      "alasan": "[Demo] Mengacu pada temuan F3.",
+      "jawaban": "[Demo] Tampak Nodule/Mass (sisi kiri, zona atas).",
+      "alasan": "[Demo] Tampak bayangan bulat kecil di paru kanan.",
       "temuan_id": [
        "F3"
       ]
@@ -313,6 +321,8 @@
      "flag": "perlu ditinjau",
      "flag_reason": "side_mismatch",
      "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -370,20 +380,24 @@
     },
     "vlm": {
      "status": "ada",
-     "jawaban": "[Demo] Tampak konsolidasi.",
-     "alasan": "[Demo] Mengacu pada temuan F1.",
+     "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas).",
+     "alasan": "[Demo] Tampak pula konsolidasi.",
      "temuan_id": [
-      "F1"
+      "F1",
+      "F2",
+      "F3"
      ]
     },
     "checked": {
      "state": "ok",
      "answer": {
       "status": "ada",
-      "jawaban": "[Demo] Tampak konsolidasi.",
-      "alasan": "[Demo] Mengacu pada temuan F1.",
+      "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas).",
+      "alasan": "[Demo] Tampak pula konsolidasi.",
       "temuan_id": [
-       "F1"
+       "F1",
+       "F2",
+       "F3"
       ]
      },
      "boxes": [
@@ -399,11 +413,39 @@
        ],
        "side": "kanan",
        "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
       }
      ],
      "flag": "perlu ditinjau",
      "flag_reason": "finding_mismatch",
      "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -460,96 +502,31 @@
      ]
     },
     "vlm": {
-     "status": "ada",
-     "jawaban": "[Demo] Ya, tampak pneumotoraks.",
-     "alasan": "[Demo] Tidak ada temuan detektor yang dapat dirujuk.",
-     "temuan_id": []
-    },
-    "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "ada",
-      "jawaban": "[Demo] Ya, tampak pneumotoraks.",
-      "alasan": "[Demo] Tidak ada temuan detektor yang dapat dirujuk.",
-      "temuan_id": []
-     },
-     "boxes": [],
-     "flag": "lokasi tidak ditemukan detektor",
-     "flag_reason": "not_located",
-     "dropped_ids": [],
-     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
-    }
-   }
-  },
-  {
-   "question": "Apakah ada penebalan pleura?",
-   "analysis": {
-    "detector": {
-     "image_id": "demo",
-     "width": 1000,
-     "height": 1200,
-     "midline_px": 502.0,
-     "detector": null,
-     "findings": [
-      {
-       "id": "F1",
-       "label": "Pleural effusion",
-       "score": 0.81,
-       "box_xyxy_px": [
-        150.0,
-        850.0,
-        445.0,
-        1050.0
-       ],
-       "side": "kanan",
-       "zone": "bawah"
-      },
-      {
-       "id": "F2",
-       "label": "Cardiomegaly",
-       "score": 0.74,
-       "box_xyxy_px": [
-        365.0,
-        590.0,
-        750.0,
-        950.0
-       ],
-       "side": "tengah",
-       "zone": "tengah"
-      },
-      {
-       "id": "F3",
-       "label": "Nodule/Mass",
-       "score": 0.46,
-       "box_xyxy_px": [
-        680.0,
-        290.0,
-        760.0,
-        370.0
-       ],
-       "side": "kiri",
-       "zone": "atas"
-      }
-     ]
-    },
-    "vlm": {
      "status": "tidak_yakin",
-     "jawaban": "[Demo] Tidak dapat dipastikan.",
-     "alasan": "[Demo] Batas pleura kurang jelas.",
+     "jawaban": "[Demo] AI ini belum bisa menilai ada tidaknya Pneumothorax.",
+     "alasan": "",
      "temuan_id": []
     },
     "checked": {
      "state": "ok",
      "answer": {
       "status": "tidak_yakin",
-      "jawaban": "[Demo] Tidak dapat dipastikan.",
-      "alasan": "[Demo] Batas pleura kurang jelas.",
+      "jawaban": "[Demo] AI ini belum bisa menilai ada tidaknya Pneumothorax.",
+      "alasan": "",
       "temuan_id": []
      },
      "boxes": [],
      "flag": "perlu ditinjau",
-     "flag_reason": "model_unsure",
+     "flag_reason": "cannot_judge",
      "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [
+      {
+       "label": "Pneumothorax",
+       "found": 0,
+       "images": 5
+      }
+     ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -607,28 +584,36 @@
     },
     "vlm": {
      "status": "tidak_ada",
-     "jawaban": "[Demo] Tidak tampak fibrosis paru.",
-     "alasan": "[Demo] Detektor juga tidak menemukannya.",
+     "jawaban": "[Demo] AI tidak menemukan Pulmonary fibrosis.",
+     "alasan": "[Demo] Corakan paru tampak dalam batas wajar.",
      "temuan_id": []
     },
     "checked": {
      "state": "ok",
      "answer": {
       "status": "tidak_ada",
-      "jawaban": "[Demo] Tidak tampak fibrosis paru.",
-      "alasan": "[Demo] Detektor juga tidak menemukannya.",
+      "jawaban": "[Demo] AI tidak menemukan Pulmonary fibrosis.",
+      "alasan": "[Demo] Corakan paru tampak dalam batas wajar.",
       "temuan_id": []
      },
      "boxes": [],
      "flag": null,
      "flag_reason": null,
      "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [
+      {
+       "label": "Pulmonary fibrosis",
+       "found": 37,
+       "images": 93
+      }
+     ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
-   "question": "Apakah ada atelektasis?",
+   "question": "Apakah ada patah tulang rusuk?",
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -678,14 +663,26 @@
       }
      ]
     },
-    "vlm": null,
+    "vlm": {
+     "status": "tidak_ada",
+     "jawaban": "[Demo] Tidak tampak patah tulang rusuk.",
+     "alasan": "[Demo] Tulang rusuk tampak utuh.",
+     "temuan_id": []
+    },
     "checked": {
-     "state": "error",
-     "answer": null,
+     "state": "ok",
+     "answer": {
+      "status": "tidak_ada",
+      "jawaban": "[Demo] Tidak tampak patah tulang rusuk.",
+      "alasan": "[Demo] Tulang rusuk tampak utuh.",
+      "temuan_id": []
+     },
      "boxes": [],
-     "flag": null,
-     "flag_reason": null,
+     "flag": "perlu ditinjau",
+     "flag_reason": "not_checked",
      "dropped_ids": [],
+     "decided_by": "model",
+     "hit_rates": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }

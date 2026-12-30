@@ -49,20 +49,21 @@ if os.environ.get("E2E_MODELS"):
         found = [(n, s, (a * w, b * h, c * w, d * h)) for n, s, (a, b, c, d) in findings]
         return build_detector_output(study.study_id, w, h, found, study.midline_px)
 
-    def generate(study, found, question, attempt):
-        yes = "efusi" in question
+    def generate(study, found, question, attempt, decided):
         side = "kiri" if "mana" in question else "kanan"
         return json.dumps(
             {
-                "status": "ada" if yes else "tidak_ada",
-                "jawaban": f"Ya, tampak efusi pleura di sisi {side}." if yes else "Tidak tampak kelainan.",
-                "alasan": "Mengacu pada temuan F1." if yes else "",
-                "temuan_id": ["F1"] if yes else [],
+                "status": "tidak_ada",
+                "jawaban": "Tidak tampak.",
+                "alasan": f"Terlihat cairan di sisi {side}." if decided else "",
+                "temuan_id": [],
             }
         )
 
+    HITS = {"Pleural effusion": (6, 10), "any": (9, 10)}
+
     service["create_app"] = lambda token, saved: create_app(
-        token, saved, Detector("uji-1", detect), Answerer("uji-1", generate)
+        token, saved, Detector("uji-1", detect, hits=HITS), Answerer("uji-1", generate)
     )
 
 sys.argv += ["--saved", os.environ["E2E_SAVED"]]

@@ -12,10 +12,10 @@ from PIL import Image
 from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 from transformers.utils.logging import disable_progress_bar
 
-from cxr.contracts import DetectorOutput
+from cxr.contracts import DetectorOutput, VlmAnswer
 from cxr.data.dicom import LONGEST, resize_longest
 from cxr.geometry import pad_to_square
-from cxr.vlm.prompt import BEGINNING, messages
+from cxr.vlm.prompt import beginning, messages
 
 MAX_NEW_TOKENS = 320
 
@@ -61,18 +61,27 @@ def prepared(pixels: np.ndarray) -> Image.Image:
 
 @torch.inference_mode()
 def answer(
-    vlm: Vlm, pixels: np.ndarray, question: str, found: DetectorOutput | None, attempt: int = 0
+    vlm: Vlm,
+    pixels: np.ndarray,
+    question: str,
+    found: DetectorOutput | None,
+    attempt: int = 0,
+    decided: VlmAnswer | None = None,
 ) -> str:
-    """The first attempt always gives the same text. A second one is drawn at random, because
+    """The whole answer as text. With ``decided`` the model only writes the reason.
+
+    The first attempt always gives the same text. A second one is drawn at random, because
     the same text again would be just as invalid."""
     inputs = vlm.processor.apply_chat_template(
-        messages(prepared(pixels), question, found),
+        messages(prepared(pixels), question, found, decided is not None),
         add_generation_prompt=True,
         tokenize=True,
         return_dict=True,
         return_tensors="pt",
     ).to(vlm.model.device, dtype=torch.bfloat16)
-    start = vlm.processor.tokenizer(BEGINNING, add_special_tokens=False, return_tensors="pt")
+    start = vlm.processor.tokenizer(
+        beginning(decided), add_special_tokens=False, return_tensors="pt"
+    )
     start = start["input_ids"].to(vlm.model.device)
     asked = inputs["input_ids"].shape[1]
     for name in ("input_ids", "attention_mask", "token_type_ids"):

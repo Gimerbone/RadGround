@@ -375,7 +375,7 @@ export const flows = {
       check(question, await page.locator('.answer .status').isVisible(), await page.innerText('.content'));
       await shot(page, `7${number + 1}-real-answer`);
     }
-    const warnedToo = await page.getByText('Model belum dilatih untuk pertanyaan ini').count();
+    const warnedToo = await page.getByText('Model bahasa belum dilatih khusus').count();
     await load(page, file('sintetis.png'));
     await page.getByRole('tab', { name: 'Temuan' }).click();
     await page.waitForFunction(() => document.querySelector('header p')?.innerText.startsWith('Foto PNG'));
@@ -396,6 +396,22 @@ export const flows = {
     await page.waitForSelector('.row');
     check('labelled', (await page.innerText('header')).includes('Demo: gambar dan temuan buatan'));
     await shot(page, '17-demo');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    const answers = [
+      ['Apakah ada efusi pleura?', 'Ditemukan'],
+      ['Apakah ada pembesaran jantung?', 'Ditemukan', 'Penjelasan MedGemma berlawanan'],
+      ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Tidak ada kotak bukan berarti tidak ada kelainan'],
+      ['Apakah ada fibrosis paru?', 'Tidak ditemukan'],
+      ['Apakah ada patah tulang rusuk?', 'Tidak ada', 'di luar 14 jenis temuan'],
+    ];
+    for (const [number, [question, heading, warning]] of answers.entries()) {
+      await page.locator('.examples').getByRole('button', { name: question }).click();
+      await page.getByRole('button', { name: 'Tanyakan' }).click();
+      await page.locator('.answer', { hasText: question }).waitFor();
+      const flag = await page.locator('.flag').allInnerTexts();
+      check(question, (await page.innerText('.answer .status')) === heading && (warning ? flag.join().includes(warning) : !flag.length), flag.join());
+      await shot(page, `18-demo-answer-${number + 1}`);
+    }
     await load(page, file('kecil.jpg'));
     await page.waitForSelector('text=JPEG, 900 x 1080');
     check('a real file ends the demo', !(await page.innerText('header')).includes('Demo') && (await page.locator('.row').count()) === 0);

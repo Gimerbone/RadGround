@@ -21,9 +21,15 @@ from transformers import (  # noqa: E402
 from cxr import releases  # noqa: E402
 from cxr.api import answerer as adapter  # noqa: E402
 from cxr.api.detector import Detector  # noqa: E402
-from cxr.contracts import VlmAnswer, build_detector_output, dump_vlm_answer  # noqa: E402
+from cxr.contracts import (  # noqa: E402
+    VlmAnswer,
+    build_detector_output,
+    dump_vlm_answer,
+    parse_vlm_answer,
+)
+from cxr.decision import decide  # noqa: E402
 from cxr.vlm import infer  # noqa: E402
-from cxr.vlm.prompt import BEGINNING, SYSTEM  # noqa: E402
+from cxr.vlm.prompt import BEGINNING, EXPLAIN, SYSTEM, beginning, user_text  # noqa: E402
 from cxr.vlm.release import store_adapter, store_model  # noqa: E402
 from test_api import client, dicom, post  # noqa: E402
 
@@ -110,6 +116,19 @@ def test_stored_once_then_used_from_disk_only(tiny, tmp_path):
     assert first != infer.answer(vlm, PIXELS, "Apakah ada kardiomegali?", found(), attempt=1)
 
 
+def test_with_a_decision_only_the_reason_is_written(tiny, tmp_path):
+    release = store_model(tmp_path, tiny / "model", "medgemma-untrained", False, "cpu")
+    vlm = infer.load(tmp_path / release["model"], device="cpu")
+    decided = decide("Apakah ada kardiomegali?", found(), {}).answer
+    start = beginning(decided)
+    assert start.endswith('"alasan": "') and "Tampak Cardiomegaly" in start
+    assert parse_vlm_answer(start + dump_vlm_answer(decided)[len(start) :]) == decided
+    assert infer.answer(vlm, PIXELS, "Apakah ada kardiomegali?", found(), 0, decided).startswith(
+        start
+    )
+    assert EXPLAIN in user_text("?", found(), True) and EXPLAIN not in user_text("?", found())
+
+
 def test_a_trained_version_replaces_it_and_back(tiny, tmp_path):
     data, folder = tmp_path, tmp_path / "vlm"
     with pytest.raises(SystemExit):
@@ -132,8 +151,11 @@ def test_a_trained_version_replaces_it_and_back(tiny, tmp_path):
     with pytest.raises(ValueError):
         releases.publish(folder, {**plain, "trained": True})
     # Random weights write nonsense, twice. That is an error, never a guess.
-    got = post(c, "/analyze", dicom(), question="Apakah ada kardiomegali?").json()
+    got = post(c, "/analyze", dicom(), question="Berapa umur pasien?").json()
     assert got["vlm"] is None and got["checked"]["state"] == "error"
+    # What the boxes decided stands without a reason.
+    got = post(c, "/analyze", dicom(), question="Apakah ada kardiomegali?").json()
+    assert (got["vlm"]["status"], got["vlm"]["alasan"]) == ("ada", "")
 
 
 def study():

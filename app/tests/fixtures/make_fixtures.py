@@ -16,8 +16,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[2] / "src"))
 
 from cxr import geometry  # noqa: E402
-from cxr.checker import DISCLAIMER, CheckedAnswer, answer_and_check  # noqa: E402
+from cxr.checker import DISCLAIMER, CheckedAnswer, answer_and_check, respond  # noqa: E402
 from cxr.contracts import DetectorOutput, VlmAnswer, build_detector_output, parse_vlm_answer  # noqa: E402
+from cxr.decision import ANY  # noqa: E402
 from cxr.labels import _ALIASES, FINDINGS  # noqa: E402
 
 DETECTIONS = [
@@ -45,9 +46,32 @@ CASES = {
 }
 
 
+# As the app does it: the boxes decide, and MedGemma (here: the last text) only explains.
+BOXES_DECIDE = {
+    "boxes_yes": ("Apakah ada efusi pleura?", "Sudut kanan bawah tumpul."),
+    "boxes_no": ("Apakah ada fibrosis paru?", "Paru tampak bersih."),
+    "explanation_disagrees": ("Apakah ada efusi pleura?", "Tidak tampak efusi pleura."),
+    "cannot_judge": ("Apakah ada pneumotoraks?", ""),
+    "not_checked": ("Apakah ada patah tulang rusuk?", "Tulang tampak utuh."),
+}
+HITS = {"Pulmonary fibrosis": (37, 93), "Pneumothorax": (0, 5), ANY: (359, 405)}
+
+
+def by_boxes(detector, question, status, text, why, ids=()):
+    raw = json.dumps({"status": status, "jawaban": text, "alasan": why, "temuan_id": list(ids)})
+    checked = respond(lambda *_: raw, detector, question, HITS)
+    return {
+        "detector": detector.model_dump(mode="json"),
+        "vlm": checked.answer and checked.answer.model_dump(mode="json"),
+        "checked": checked.model_dump(mode="json"),
+    }
+
+
 def analysis(case, midline):
-    question, status, text, ids = case
     detector = build_detector_output("sintetis", 2336, 2836, DETECTIONS, midline)
+    if len(case) == 2:
+        return by_boxes(detector, case[0], "tidak_ada", "Tidak.", case[1])
+    question, status, text, ids = case
     raw = json.dumps({"status": status, "jawaban": text, "alasan": "a", "temuan_id": ids})
     vlm = parse_vlm_answer(raw)
     checked = answer_and_check(lambda _: raw, detector, question)
@@ -64,38 +88,26 @@ DEMO_DETECTIONS = [
     ("Cardiomegaly", 0.74, (365, 590, 750, 950)),
     ("Nodule/Mass", 0.46, (680, 290, 760, 370)),
 ]
+# Question, and what MedGemma would add. Only for the last one it also answers.
 DEMO_ANSWERS = [
-    ("Apakah ada efusi pleura?", "ada", "Ya, tampak efusi pleura di sisi kanan bawah.",
-     "Temuan F1 berada di sisi kanan pasien, bagian bawah.", ["F1"]),
-    ("Apakah ada pembesaran jantung?", "tidak_ada", "Tidak tampak pembesaran jantung.",
-     "Bayangan jantung tampak normal.", []),
-    ("Di mana letak nodul?", "ada", "Nodul berada di sisi kanan.", "Mengacu pada temuan F3.", ["F3"]),
-    ("Kelainan apa yang tampak pada foto ini?", "ada", "Tampak konsolidasi.",
-     "Mengacu pada temuan F1.", ["F1"]),
-    ("Apakah ada pneumotoraks?", "ada", "Ya, tampak pneumotoraks.",
-     "Tidak ada temuan detektor yang dapat dirujuk.", []),
-    ("Apakah ada penebalan pleura?", "tidak_yakin", "Tidak dapat dipastikan.",
-     "Batas pleura kurang jelas.", []),
-    ("Apakah ada fibrosis paru?", "tidak_ada", "Tidak tampak fibrosis paru.",
-     "Detektor juga tidak menemukannya.", []),
-    ("Apakah ada atelektasis?", None, "", "", []),
+    ("Apakah ada efusi pleura?", "Sudut kostofrenikus kanan tampak tumpul."),
+    ("Apakah ada pembesaran jantung?", "Bayangan jantung tampak normal."),
+    ("Di mana letak nodul?", "Tampak bayangan bulat kecil di paru kanan."),
+    ("Kelainan apa yang tampak pada foto ini?", "Tampak pula konsolidasi."),
+    ("Apakah ada pneumotoraks?", ""),
+    ("Apakah ada fibrosis paru?", "Corakan paru tampak dalam batas wajar."),
+    ("Apakah ada patah tulang rusuk?", "Tulang rusuk tampak utuh."),
 ]
 
 
 def demo():
     detector = build_detector_output("demo", 1000, 1200, DEMO_DETECTIONS, 502.0)
     answers = []
-    for question, status, text, why, ids in DEMO_ANSWERS:
-        raw = json.dumps(
-            {"status": status, "jawaban": f"[Demo] {text}", "alasan": f"[Demo] {why}", "temuan_id": ids}
-        )
-        vlm = parse_vlm_answer(raw)
-        checked = answer_and_check(lambda _, raw=raw: raw, detector, question)
-        body = {
-            "detector": detector.model_dump(mode="json"),
-            "vlm": vlm and vlm.model_dump(mode="json"),
-            "checked": checked.model_dump(mode="json"),
-        }
+    for question, why in DEMO_ANSWERS:
+        text = "Tidak tampak patah tulang rusuk."
+        body = by_boxes(detector, question, "tidak_ada", text, why and f"[Demo] {why}")
+        for answer in (body["vlm"], body["checked"]["answer"]):
+            answer["jawaban"] = f"[Demo] {answer['jawaban']}"
         answers.append({"question": question, "analysis": body})
     return {"detector": detector.model_dump(mode="json"), "answers": answers}
 
@@ -126,7 +138,7 @@ fixtures = {
         m.__name__: m.model_json_schema(mode="serialization")
         for m in (DetectorOutput, VlmAnswer, CheckedAnswer)
     },
-    "analyses": {k: analysis(c, 1190.5 if i % 2 else None) for i, (k, c) in enumerate(CASES.items())},
+    "analyses": {k: analysis(c, 1190.5 if i % 2 else None) for i, (k, c) in enumerate((CASES | BOXES_DECIDE).items())},
     "geometry": geometry_cases(),
 }
 (HERE / "contracts.json").write_text(

@@ -36,8 +36,8 @@ from cxr.api.reviews import (
     Revisions,
 )
 from cxr.api.study import NotAnImage, Study, UnsupportedImage, read_study
-from cxr.checker import answer_and_check
-from cxr.contracts import DetectorOutput, parse_vlm_answer
+from cxr.checker import respond
+from cxr.contracts import DetectorOutput, VlmAnswer, parse_vlm_answer
 
 MAX_BYTES = 200 * 2**20
 REMEMBERED = 200  # pictures whose boxes are not searched for again
@@ -247,21 +247,23 @@ def create_app(
             return problem(503, "no_model")
         texts = []
 
-        def attempt(n: int) -> str:
+        def attempt(n: int, decided: VlmAnswer | None) -> str:
             try:
-                text = answerer.generate(s, found, question, n)
+                text = answerer.generate(s, found, question, n, decided)
             except NoRoom:
                 text = None
             if text is None:  # after the except block, which would keep a half-loaded model alive
                 detector.make_room()
-                text = answerer.generate(s, found, question, n)
+                text = answerer.generate(s, found, question, n, decided)
             texts.append(text)
             return text
 
         with one_at_a_time:
             found = detect_with(detector, s)
-            checked = answer_and_check(attempt, found, question)
-        vlm = parse_vlm_answer(texts[-1])
+            checked = respond(attempt, found, question, detector.hits)
+        # What the boxes decided is already in contract B's form.
+        by_boxes = checked.decided_by == "boxes"
+        vlm = checked.answer if by_boxes else parse_vlm_answer(texts[-1])
         return {
             "detector": found.model_dump(mode="json"),
             "vlm": vlm and vlm.model_dump(mode="json"),

@@ -74,6 +74,13 @@ export const VlmAnswerSchema = v.strictObject({
   temuan_id: v.array(v.string()),
 });
 
+/** On how many validation pictures with this finding the box model showed a box. null: any finding. */
+export const HitRateSchema = v.strictObject({
+  label: v.nullable(v.picklist(FINDINGS)),
+  found: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  images: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
 /** Contract C. */
 export const CheckedAnswerSchema = v.strictObject({
   state: v.picklist(['ok', 'error']),
@@ -81,9 +88,11 @@ export const CheckedAnswerSchema = v.strictObject({
   boxes: v.array(FindingSchema),
   flag: v.nullable(v.string()),
   flag_reason: v.nullable(
-    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure']),
+    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure', 'explanation_disagrees', 'cannot_judge', 'not_checked']),
   ),
   dropped_ids: v.array(v.string()),
+  decided_by: v.picklist(['boxes', 'model']),
+  hit_rates: v.array(HitRateSchema),
   disclaimer: v.optional(v.string(), DISCLAIMER),
 });
 

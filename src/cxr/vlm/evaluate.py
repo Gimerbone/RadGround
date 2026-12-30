@@ -2,9 +2,10 @@
 
     uv run python -m cxr.vlm.evaluate [--questions 60] [--boxes app true none]
 
-Asks the same Indonesian questions three times: with the boxes of the grounding model that the app
-uses, with the radiologists' own boxes (what a perfect grounding model would give), and with the
-picture alone. After a new grounding model only the first changes: ``--boxes app``. Writes
+Asks the same Indonesian questions three times: as the app does, where the boxes decide and MedGemma
+explains; with the radiologists' own boxes (what a perfect box model would give) and with the
+picture alone, where MedGemma decides. After a new box model only the first changes: ``--boxes
+app``. Writes
 ``data/vlm/evaluation/<version>--<grounding model>.json`` with the totals, and next to it the raw
 answers, which stay on this computer. Prints totals only.
 """
@@ -23,8 +24,8 @@ import torch
 from PIL import Image
 
 from cxr import releases
-from cxr.checker import answer_and_check
-from cxr.contracts import DetectorOutput, build_detector_output
+from cxr.checker import answer_and_check, respond
+from cxr.contracts import DetectorOutput, VlmAnswer, build_detector_output
 from cxr.data.annotations import truth_from_json
 from cxr.data.vqa_build import ImageCase, VqaRow, build_rows
 from cxr.eval.metrics import bootstrap_by_image, yes_no_metrics
@@ -115,17 +116,23 @@ def main() -> None:
         for row in rows:
             found = outputs[row.image_id]
 
-            def attempt(n: int, row=row, found=found, raw=raw) -> str:
-                text = infer.answer(vlm, pixels[row.image_id], row.question, found, n)
+            def attempt(
+                n: int, decided: VlmAnswer | None = None, row=row, found=found, raw=raw
+            ) -> str:
+                text = infer.answer(vlm, pixels[row.image_id], row.question, found, n, decided)
                 raw.append({"key": row.key, "attempt": n, "text": text})
                 return text
 
+            if name == "app":
+                results.append(respond(attempt, found, row.question, boxes["hits"]))
+                continue
             # Without boxes there is nothing to check against, so only the answer counts.
             case = cases[row.image_id]
             empty = build_detector_output(row.image_id, case.width, case.height, [], case.midline)
             results.append(answer_and_check(attempt, found or empty, row.question))
         report[name] = score(rows, results) | {
-            "second_tries": len(raw) - len(rows),
+            "asked_medgemma": len({r["key"] for r in raw}),
+            "second_tries": sum(r["attempt"] > 0 for r in raw),
             "seconds_per_question": (time.time() - start) / len(rows),
         }
         if name == "none":

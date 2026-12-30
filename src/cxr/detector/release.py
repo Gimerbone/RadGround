@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import asdict
 from pathlib import Path
 
@@ -25,8 +25,9 @@ import torch
 from torch import nn
 
 from cxr import releases
+from cxr.data.annotations import truth_from_json
 from cxr.detector import kinds
-from cxr.detector.data import Item, batches, load_items
+from cxr.detector.data import MIN_READERS, Item, batches, load_items
 from cxr.detector.scores import (
     MERGE_IOU,
     Calibration,
@@ -35,6 +36,7 @@ from cxr.detector.scores import (
     calibrate,
     choose,
     cross_calibrated,
+    hit_counts,
     merge,
     operating_points,
     reliability,
@@ -104,6 +106,7 @@ def write(
     models: dict[str, nn.Module],
     side: int,
     images: list[DetectionImage],
+    present: list[Set[str]],
     name: str,
     max_false: float,
     max_normal: float,
@@ -126,6 +129,7 @@ def write(
         side=side,
         calibration=asdict(calibrate(images)),
         threshold=point.threshold,
+        hits=hit_counts(honest, present, point.threshold),
         validation=validation,
     )
     print("score  right  boxes (each image calibrated without itself)")
@@ -162,9 +166,11 @@ def main() -> None:
         models[fold], found = on_val(data / "detector" / fold, items, side, device)
         per_model.append(found)
     images = as_images(items, per_model)
+    truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+    present = [truth[i.image_id].present(MIN_READERS) for i in items]
     name = kinds.version_name(dict(zip(a.folds, used_kinds, strict=True)))
     release, points = write(
-        data / "detector", models, side, images, name, a.max_false, a.max_normal
+        data / "detector", models, side, images, present, name, a.max_false, a.max_normal
     )
     print("threshold  sensitivity  precision  false/image  normal with box")
     for q in points[::5]:
@@ -172,7 +178,11 @@ def main() -> None:
             f"{q.threshold:9.2f}  {q.sensitivity:11.3f}  {q.precision:9.3f}  "
             f"{q.false_per_image:11.2f}  {q.normal_with_box:15.3f}"
         )
-    print(json.dumps({k: release[k] for k in ("version", "threshold", "validation")}, indent=1))
+    print(
+        json.dumps(
+            {k: release[k] for k in ("version", "threshold", "hits", "validation")}, indent=1
+        )
+    )
 
 
 if __name__ == "__main__":

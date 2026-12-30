@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { QUESTION_LIMIT } from '../lib/contracts';
   import { DEMO_QUESTIONS } from '../lib/demo';
-  import { EXAMPLE_QUESTIONS, flagOf, headingOf, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText } from '../lib/text';
+  import { DECIDED_TEXT, EXAMPLE_QUESTIONS, flagOf, headingOf, hitRateText, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon from './Icon.svelte';
   import ProblemNote from './ProblemNote.svelte';
@@ -89,8 +89,10 @@
       <p class="soft">{ws.answer.question}</p>
       <p class="status">{headingOf(checked)}</p>
       {#if checked.answer}
+        <p class="soft">{DECIDED_TEXT[checked.decided_by]}</p>
         <p>{checked.answer.jawaban}</p>
-        {#if checked.answer.alasan.trim()}<p class="reason">Alasan: {checked.answer.alasan}</p>{/if}
+        {#each checked.hit_rates as rate (rate.label)}<p class="soft">{hitRateText(rate)}</p>{/each}
+        {#if checked.answer.alasan.trim()}<p class="reason"><b>Penjelasan MedGemma:</b> {checked.answer.alasan}</p>{/if}
         {#if checked.dropped_ids.length}<p class="soft">Rujukan yang tidak dipakai: {checked.dropped_ids.join(', ')}</p>{/if}
       {:else}
         <p>Model tidak memberi jawaban yang sah. Coba tanyakan lagi, atau ubah pertanyaannya.</p>
@@ -161,8 +163,14 @@
     font-weight: 600;
     line-height: 1.3;
   }
+  .status + .soft {
+    margin-bottom: 6px;
+  }
   .reason {
     margin-top: 6px;
+  }
+  .reason b {
+    font-weight: 600;
   }
   .soft {
     color: var(--soft);

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cxr import releases
 from cxr.api.study import Study
-from cxr.contracts import DetectorOutput
+from cxr.contracts import DetectorOutput, VlmAnswer
 
 NEEDED_GPU_BYTES = 7 * 2**29  # 3.5 GiB. Measured: 3.3 GiB at the highest point
 
@@ -20,8 +20,9 @@ class NoRoom(Exception):
 @dataclass(frozen=True)
 class Answerer:
     version: str
-    # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid.
-    generate: Callable[[Study, DetectorOutput, str, int], str]
+    # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid. The
+    # last argument is what the boxes decided, or None when the model has to answer by itself.
+    generate: Callable[[Study, DetectorOutput, str, int, VlmAnswer | None], str]
 
 
 def graphics_card() -> str:
@@ -39,7 +40,13 @@ def load_answerer(folder: Path) -> Answerer | None:
         return None
     loaded: list = []
 
-    def generate(study: Study, found: DetectorOutput, question: str, attempt: int) -> str:
+    def generate(
+        study: Study,
+        found: DetectorOutput,
+        question: str,
+        attempt: int,
+        decided: VlmAnswer | None = None,
+    ) -> str:
         import pandas  # noqa: F401  (must be imported before torch on Windows)
         import torch
 
@@ -49,7 +56,7 @@ def load_answerer(folder: Path) -> Answerer | None:
             if not loaded:
                 adapter = release["adapter"] and folder / release["adapter"]
                 loaded.append(load(folder / release["model"], adapter, graphics_card()))
-            return answer(loaded[0], study.pixels, question, found, attempt)
+            return answer(loaded[0], study.pixels, question, found, attempt, decided)
         except torch.OutOfMemoryError:
             torch.cuda.empty_cache()
             raise NoRoom from None

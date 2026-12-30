@@ -5,11 +5,12 @@ No PyTorch and no SciPy at import time, so the service can use this module cheap
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Sequence, Set
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from cxr.decision import ANY
 from cxr.eval.metrics import DetectionImage, matches
 from cxr.geometry import Box, iou_matrix
 from cxr.labels import FINDINGS
@@ -156,6 +157,26 @@ def operating_points(
             )
         )
     return points
+
+
+def hit_counts(
+    images: Sequence[DetectionImage], present: Sequence[Set[str]], threshold: float
+) -> dict[str, list[int]]:
+    """Per finding: pictures where a box of it is shown, and pictures that have it.
+
+    Says what "no box" is worth (``cxr.decision``). ``present`` is the same as for the questions:
+    findings that at least two radiologists marked, wherever. Taking only those with a true box,
+    where two of them agreed on the place, would flatter the model.
+    """
+    counts = {label: [0, 0] for label in (*FINDINGS, ANY)}
+    for image, there in zip(images, present, strict=True):
+        shown = {d[0] for d in image.predicted if d[1] >= threshold}
+        for label in there & set(FINDINGS):
+            counts[label][0] += label in shown
+            counts[label][1] += 1
+        counts[ANY][0] += bool(there and shown)
+        counts[ANY][1] += bool(there)
+    return counts
 
 
 def choose(points: Sequence[Point], max_false: float, max_normal: float) -> Point:
