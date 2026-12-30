@@ -108,13 +108,14 @@ What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
 - If an answer does not get enough room, the box model moves to the processor until the service restarts. A picture then takes 4 to 7 s. With Grounding DINO that always happens, and a picture takes 14 to 26 s.
 - **All models load when the app opens** (`POST /prepare`), in about 17 s, 9 of them for MedGemma. Right after switching on the computer it takes longer, because everything comes from the disk. Measured in the built app on a drawn picture:
 
-  | | Loaded when needed (before) | Loaded when the app opens |
+  | | Used at once | Used after the 17 s |
   |---|---|---|
-  | Boxes of the first picture | 7 to 10 s | 1.8 s |
-  | First answer | 20 s, up to a minute after switching on | 3.4 s |
-  | Next answers | 13 s | 4 s |
+  | Boxes of the first picture | 8.5 s | 1.8 s |
+  | First answer | 13 s after the boxes | 3.4 s |
+  | Next answers | 4.4 s | 3.9 s |
 
-- The next answers are faster for another reason: MedGemma often wrote its answer twice, and the doubled text was thrown away and asked for again. It is now stopped when the answer is complete.
+  Before, MedGemma began to load only with the first question, which then took up to a minute.
+- Answers are also faster for another reason (11 to 13 s before on the same picture): MedGemma often wrote its answer twice, and the doubled text was thrown away and asked for again. It is now stopped when the answer is complete.
 - A picture that is opened while the models still load waits only for the box model, never for MedGemma.
 - While the app is open, the models hold about 4 GB of the graphics card, also when nobody asks anything. Closing the app frees it.
 - If other programs use too much of the card, the app says so instead of taking minutes on the processor.
