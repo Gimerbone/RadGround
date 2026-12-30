@@ -96,6 +96,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 89 | MedGemma is told which side of the picture is which side of the patient, and every such answer begins with "Pada foto ini" | Told only that "kiri" means the patient's left, it put the pneumonia of the CDC photo on the right. Left to begin by itself it said "Tidak ada pneumonia" and then described one |
 | 90 | The README shows a real X-ray: PHIL #5800, CDC/ Dr. Thomas Hooten, public domain | The CDC's page says that it is free of copyright restrictions and asks for the credit. It names early pneumonia of the left lower lobe and nothing else, so nobody here knows whether the hint at fibrosis is right |
 | 91 | Version 1.0.0 is a GitHub release with `RadGround.exe` alone (owner, 30 December 2026). The app now also looks for its Python part in the folders above itself | A downloaded app knows only the folder of the computer it was built on. The models are not in the release: they learned from VinDr-CXR, or have terms that each user has to accept |
+| 92 | Asked about a finding that only the classifier suspects, MedGemma looks for its signs (owner, 30 December 2026). It is asked first whether any can be seen, and it changes neither the heading nor the hint | Before, "mengapa" and "di mana" only got the hint back. On validation pictures it named signs for 10 of 32 right hints and 8 of 32 wrong ones, so it describes the photo but proves nothing (`models.md`) |
 
 ## Owner's answers
 

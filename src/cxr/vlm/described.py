@@ -77,27 +77,14 @@ def write(vlm, conversations: list, begins: str, longest: int, ended) -> list[st
     return texts
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--pictures", type=int, default=60)
-    a = p.parse_args()
-    require("dua_signed")
-    from cxr.api.answerer import graphics_card
+def results(data, boxes: dict, own: dict, chosen: list[str]) -> tuple[dict, dict, dict]:
+    """Each picture as MedGemma gets it, its boxes and its classification, as in the app."""
     from cxr.detector import infer as boxes_of
-    from cxr.vlm import infer
+    from cxr.vlm.infer import prepared
 
-    data = ROOT / "data"
-    release, boxes, own = (releases.current(data / n) for n in ("vlm", "detector", "classifier"))
-    truth = truth_from_json(json.loads((data / "truth.json").read_text()))
     sizes, middles = (json.loads((data / f"{n}.json").read_text()) for n in ("sizes", "midlines"))
     ids = json.loads((data / "splits/vqa_val.json").read_text())
-    two = {i: {b.label for b in truth[i].boxes if b.n_readers >= 2} for i in ids}
-    one = {i: {b.label for b in truth[i].boxes} for i in ids}
-    drawn = random.Random(2027).sample(sorted(ids), a.pictures)
-    shadow = [i for i in ids if two[i] & SIGNS]
-    chosen = list(dict.fromkeys([*drawn, *shadow]))
     raw = second(data, own["encoder"], ids, "val_")
-
     models = boxes_of.load([data / "detector" / m for m in boxes["members"]])
     pictures, found, classes = {}, {}, {}
     for i in chosen:
@@ -114,9 +101,30 @@ def main() -> None:
         classes[i] = build_classification(
             own["version"], scores, own["limits"], own["tested"], found[i]
         )
-        pictures[i] = infer.prepared(pixels)
+        pictures[i] = prepared(pixels)
     del models
     torch.cuda.empty_cache()
+    return pictures, found, classes
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--pictures", type=int, default=60)
+    a = p.parse_args()
+    require("dua_signed")
+    from cxr.api.answerer import graphics_card
+    from cxr.vlm import infer
+
+    data = ROOT / "data"
+    release, boxes, own = (releases.current(data / n) for n in ("vlm", "detector", "classifier"))
+    truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+    ids = json.loads((data / "splits/vqa_val.json").read_text())
+    two = {i: {b.label for b in truth[i].boxes if b.n_readers >= 2} for i in ids}
+    one = {i: {b.label for b in truth[i].boxes} for i in ids}
+    drawn = random.Random(2027).sample(sorted(ids), a.pictures)
+    shadow = [i for i in ids if two[i] & SIGNS]
+    chosen = list(dict.fromkeys([*drawn, *shadow]))
+    pictures, found, classes = results(data, boxes, own, chosen)
     adapter = release["adapter"] and data / "vlm" / release["adapter"]
     vlm = infer.load(data / "vlm" / release["model"], adapter, graphics_card())
 

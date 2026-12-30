@@ -115,6 +115,23 @@ Measured with `cxr.vlm.described` on 87 validation pictures: 60 drawn at random,
 - The instructions were chosen on validation pictures, partly the same ones, so these numbers are a little flattered. No doctor has read the texts.
 - About 8 s for a description and 2 to 4 s for an answer in the app.
 
+### Why a finding is suspected (30 December 2026)
+
+- **The owner's example:** the same X-ray of the CDC. "Mengapa ada kemungkinan Pulmonary fibrosis?" and "Dimana ...?" only got the hint back. The classifier scores the whole photo, so it cannot say why or where.
+- **Now MedGemma looks at the photo** and says whether it sees signs of that finding, which ones and where (`SIGNS` in `cxr/vlm/prompt.py`). It may say that it sees none. On this photo it describes the shadow in the left lower lobe and sees no clear signs of fibrosis.
+- The heading stays "Mungkin ada": MedGemma neither confirms nor removes a hint. The text calls the signs an impression, and says that not seeing any does not rule the finding out.
+
+Measured with `cxr.vlm.explained` on 64 validation pictures with a hint but no box, with the question "Mengapa ada kemungkinan ...?":
+
+| The hint was | | Names signs | Sees none | Nothing usable |
+|---|---|---|---|---|
+| Right (two radiologists marked it) | 32 | 10 | 20 | 2 |
+| Wrong (nobody marked it) | 32 | 8 | 23 | 1 |
+
+- **Its explanation says almost nothing about whether the hint is right.** It names signs nearly as often for a wrong one, and misses them on most of the right ones. How often such hints were right in the test, which stands next to it, is worth more.
+- Of the 10 right ones with signs, 6 were put on the side that the radiologists marked, 3 on both sides although only one was marked, and 1 on the wrong side.
+- **The wording was chosen for honesty.** Asked "Tanda apa ... yang dapat sesuai?", it named signs for 18 of 24 right hints and for 17 of 24 wrong ones. Asked first whether any can be seen, for 9 and 5 (drawn from the same validation pictures).
+
 ### Questions about a box (30 December 2026)
 
 - **MedGemma cannot tell whether a box is right.** Asked "Apakah ini benar ...?" about 15 validation boxes that two radiologists confirmed and 15 that nobody had marked (`vqa_val`, drawn at random), it said yes 30 times. Therefore it is not asked. The app says what the box is, how often such boxes were right in the test, and that the AI cannot confirm it.

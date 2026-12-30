@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from cxr.checker import SIGNS, respond
+from cxr.checker import NOT_SEEN, SIGNS, respond
 from cxr.contracts import Classification, build_classification, build_detector_output
 from cxr.decision import ANY, decide
 from cxr.labels import FINDINGS
@@ -123,14 +123,16 @@ def test_medgemma_explains_what_is_only_suspected(question):
     system, user = free_messages(None, question, EMPTY, (), {"Pulmonary fibrosis", "ILD"})
     text = user["content"][-1]["text"]
     assert system["content"][0]["text"] == LOOK and free_beginning(question) == LOOK_BEGINS
-    assert "menduga Pulmonary fibrosis dari" in text and "ILD" not in text
-    assert text.endswith("Bila tanda itu tidak terlihat, katakan.")
+    assert "menduga Pulmonary fibrosis, dan" in text and "ILD" not in text
+    assert text.endswith("katakan tidak terlihat.")
 
 
 def test_it_may_see_no_sign_of_it():
     none = "Pada foto ini, tidak terlihat tanda fibrosis yang jelas."
     question = "Di mana fibrosis parunya?"
-    assert explained(question, none)[0].text.endswith(none)
+    r = explained(question, none)[0]
+    assert r.text.endswith(none) and NOT_SEEN in r.note  # it misses the signs of many right ones
+    assert NOT_SEEN not in explained(question, SEEN)[0].note
     # Not when the description on the screen does see one, and then on the same side.
     left = "Tampak fibrosis paru di sisi kiri."
     r, asked = explained(question, none, SEEN, seen=[left])

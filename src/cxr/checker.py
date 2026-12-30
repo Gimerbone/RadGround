@@ -38,6 +38,7 @@ DISCLAIMER = "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokte
 GENERAL = "Ini jawaban umum dari AI dan bisa salah."
 ABOUT_BOX = "Penjelasan AI bisa salah."
 IMPRESSION = "Ini kesan AI dari foto. Mohon dikonfirmasi pada foto dan data klinis pasien."
+NOT_SEEN = "Tidak terlihatnya tanda belum menyingkirkan temuan ini."
 SIGNS = "Tanda dan letaknya adalah kesan AI. Mohon dikonfirmasi pada foto dan data klinis pasien."
 UNCONFIRMED = "AI tidak bisa memastikan apakah kotaknya benar, jadi periksa sendiri fotonya."
 ADVICE = "Kegawatan, pengobatan, dan pemeriksaan lanjutan adalah keputusan dokter."
@@ -397,7 +398,8 @@ def respond(
         found = frozenset(h.label for h in decision.hints)
         signs = _signs(lambda n: generate(n, None), detector, found, named, max_tries)
         if signs := signs or named:
-            note = decision.note.removesuffix(CONFIRM) + SIGNS
+            unseen = f"{NOT_SEEN} " if NEGATION.search(" ".join(signs)) else ""
+            note = f"{decision.note.removesuffix(CONFIRM)}{unseen}{SIGNS}"
             checked = _decided(decision, signs)
             return checked.model_copy(update={"note": note})
     if named:

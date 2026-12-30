@@ -150,7 +150,7 @@ an unknown label is 422 `invalid`.
 | `verdict` | Meaning | `warn` |
 |---|---|---|
 | `found` | There is a box for it | no |
-| `possible` | No box, but `/classify` suspects it, or the text of `/describe` names it | yes |
+| `possible` | No box, but `/classify` suspects it, or the text of `/describe` names it. `text` then also says which signs the AI sees, or that it sees none | yes |
 | `not_found` | Neither | no |
 | `cannot_judge` | Neither, for a finding that the box model shows on fewer than 1 in 5 of the pictures that have it | yes |
 | `general` | A question that is not about the 14 findings, or one about boxes (`about`). `text` then begins with what each box is | when it asks for urgency or treatment, or gives an impression of this photo that no box confirms |
