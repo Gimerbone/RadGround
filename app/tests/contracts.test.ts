@@ -1,16 +1,18 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
-import { checkAnalysis, checkClasses, checkDetector, parse, ServiceError } from '../src/lib/client';
+import { checkAnalysis, checkClasses, checkDescription, checkDetector, parse, ServiceError } from '../src/lib/client';
 import {
   AnalysisSchema,
   CheckedAnswerSchema,
   ClassificationSchema,
   ClassScoreSchema,
+  DescriptionSchema,
   DetectorOutputSchema,
   DISCLAIMER,
   FINDINGS,
   FindingSchema,
   HealthSchema,
+  PARTS,
   ReviewSchema,
   StudySchema,
   PointedSchema,
@@ -50,8 +52,10 @@ describe('same as the Python contracts', () => {
   });
 
   it('field names and choices', () => {
-    const { DetectorOutput, Classification, CheckedAnswer, Pointed } = python.schemas;
+    const { DetectorOutput, Classification, CheckedAnswer, Pointed, Description } = python.schemas;
     expect(Object.keys(ClassificationSchema.pipe[0].entries)).toEqual(Object.keys(Classification.properties));
+    expect(Object.keys(DescriptionSchema.entries)).toEqual(Object.keys(Description.properties));
+    expect(PARTS).toEqual(Description.$defs.Described.properties.part.enum);
     expect(Object.keys(ClassScoreSchema.entries)).toEqual(Object.keys(Classification.$defs.ClassScore.properties));
     const detector = DetectorOutputSchema.pipe[0].entries;
     expect(Object.keys(detector)).toEqual(Object.keys(DetectorOutput.properties));
@@ -124,6 +128,15 @@ describe('refuses', () => {
       (f: any[]) => (f[0].right = 101),
     ])
       expect(() => checkClasses(body(edit))).toThrow(ServiceError);
+  });
+
+  it('a description with a part twice, out of order, empty or unknown', () => {
+    const good = python.description;
+    expect(checkDescription(good)).toEqual(good);
+    expect(checkDescription({ ...good, parts: [] }).parts).toEqual([]);
+    const [lungs, pleura] = good.parts;
+    for (const parts of [[lungs, lungs], [pleura, lungs], [{ part: 'lungs', text: ' ' }], [{ part: 'brain', text: 'x' }]])
+      expect(() => checkDescription({ ...good, parts })).toThrow(ServiceError);
   });
 
   it('a result for another picture', () => {

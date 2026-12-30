@@ -47,7 +47,7 @@ def test_shares_are_never_rounded_to_all_or_none():
     note = decide(asked, EMPTY, {"Pleural effusion": (999, 1000), "Pneumothorax": (0, 47)}).note
     assert "Pleural effusion pada sekitar 1 dari 100 foto dan Pneumothorax pada semua foto" in note
     note = decide("Apakah ada pneumotoraks?", EMPTY, {"Pneumothorax": (1, 1000)}).note
-    assert "sekitar 99 dari 100 foto" in note and note.endswith("Periksa sendiri fotonya.")
+    assert "sekitar 99 dari 100 foto" in note and note.endswith("Mohon dikonfirmasi pada foto.")
 
 
 @pytest.mark.parametrize("question", ["Apakah ada pneumotoraks?", "Apakah ada atelektasis?",
@@ -168,7 +168,7 @@ def test_medgemma_is_not_asked_when_the_boxes_cannot_judge():
     r, asked = ask("Apakah ada pneumotoraks?", "Paru mengembang baik.")
     assert (r.verdict, r.warn, asked) == ("cannot_judge", True, [])
     assert r.text == "AI ini belum bisa menilai ada tidaknya Pneumothorax."
-    assert "melewatkan Pneumothorax pada semua foto yang memilikinya. Periksa sendiri" in r.note
+    assert "melewatkan Pneumothorax pada semua foto yang memilikinya. Mohon dikonfirmasi" in r.note
 
 
 def test_the_verdict_stands_without_a_reason():

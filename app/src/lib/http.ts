@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { checkAnalysis, checkClasses, checkDetector, parse, ServiceError, type ServiceClient } from './client';
+import { checkAnalysis, checkClasses, checkDescription, checkDetector, parse, ServiceError, type ServiceClient } from './client';
 import { ErrorSchema, FILE_LIMIT, HealthSchema, PreparedSchema, PrioritiesSchema, ReviewSchema, StudySchema, type Pointed, type Priorities, type Review } from './contracts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
@@ -84,6 +84,8 @@ export function createHttpClient(baseUrl: string, token: string): ServiceClient 
     detect: async (file, study, signal) => checkDetector(await call('/detect', TIMEOUT.model, signal, form(file), json), study),
 
     classify: async (file, signal) => checkClasses(await call('/classify', TIMEOUT.model, signal, form(file), json)),
+
+    describe: async (file, signal) => checkDescription(await call('/describe', TIMEOUT.model, signal, form(file), json)),
 
     analyze: async (file, question, about, study, signal) =>
       checkAnalysis(await call('/analyze', TIMEOUT.model, signal, form(file, question, about), json), study),

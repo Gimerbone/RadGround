@@ -4,7 +4,7 @@ import AskPanel from '../src/components/AskPanel.svelte';
 import FindingsPanel from '../src/components/FindingsPanel.svelte';
 import SaveBar from '../src/components/SaveBar.svelte';
 import { checkAnalysis } from '../src/lib/client';
-import type { Classification, DetectorOutput, Pointed, Study } from '../src/lib/contracts';
+import type { Classification, Description, DetectorOutput, Pointed, Study } from '../src/lib/contracts';
 import type { Desktop } from '../src/lib/desktop';
 import { startHistory } from '../src/lib/history';
 import { addAiFindings, EMPTY } from '../src/lib/review';
@@ -61,7 +61,7 @@ describe('answer', () => {
     ['possible', 'Mungkin ada', true],
     ['cannot_judge', 'Tidak bisa dinilai', true],
     ['general', 'Jawaban AI', false],
-    ['not_checked', 'Jawaban AI', true],
+    ['look', 'Jawaban AI', true],
     ['advice', 'Jawaban AI', true],
     ['about_box', 'Tentang kotak 1', false],
     ['about_boxes', 'Tentang kotak 2 dan 4', true],
@@ -163,18 +163,18 @@ describe('classification of the whole picture', () => {
 
   it('a suspicion is said above the list, with what it is worth', () => {
     const text = read(findings(classified()));
-    expect(text).toContain('Mungkin ada Atelectasis, tetapi AI tidak bisa menunjukkan lokasinya. Saat diuji, dugaan seperti ini benar pada sekitar 32 dari 100 foto.');
+    expect(text).toMatch(/Kemungkinan Atelectasis\. .*lokasinya belum dapat ditunjukkan\. .*Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto\./);
   });
 
   it('never says "nothing found" next to a suspicion, or before everything was looked at', () => {
     const ws = classified();
     ws.ai = { ...ws.ai!, findings: [] };
     ws.history = startHistory(EMPTY);
-    expect(findings(ws)).not.toContain('AI tidak menemukan');
+    expect(findings(ws)).not.toContain('Tidak ada temuan');
     for (const f of ws.classes!.findings) f.possible = false;
-    expect(findings(ws)).toContain('AI tidak menemukan kelainan. Ini tidak berarti foto normal.');
+    expect(findings(ws)).toContain('Tidak ada temuan yang dapat ditandai dengan kotak. Ini tidak berarti foto normal.');
     ws.classify = 'running';
-    expect(findings(ws)).not.toContain('AI tidak menemukan');
+    expect(findings(ws)).not.toContain('Tidak ada temuan');
   });
 
   it('is left out without a classifier, and a failure can be tried again', () => {
@@ -185,6 +185,40 @@ describe('classification of the whole picture', () => {
     ws.classifyProblem = { message: 'Rusak.', detail: '', restart: false };
     expect(findings(ws)).toContain('AI gagal memeriksa kemungkinan temuan lain. Rusak.');
     expect(findings(ws)).toContain('Coba lagi');
+  });
+});
+
+describe('the photo in words', () => {
+  const described = (state: Workspace['describe'], description = python.description as Description | null) => {
+    const ws = workspace();
+    ws.describe = state;
+    ws.description = state === 'done' ? description : null;
+    return ws;
+  };
+
+  it('shows every part with its name, and that it needs to be confirmed', () => {
+    const text = read(findings(described('done')));
+    for (const { text: said } of python.description.parts) expect(text).toContain(said);
+    expect(text).toMatch(/Deskripsi foto .*Paru: .*Pleura dan diafragma: .*Jantung dan mediastinum: .*Tulang dan jaringan lunak: /);
+    expect(text).toContain('Ditulis AI dan bisa keliru. Mohon dikonfirmasi pada foto.');
+    expect(text).not.toMatch(/medgemma|belum diuji/i);
+  });
+
+  it('says what is going on while there is none', () => {
+    expect(findings(described('idle'))).not.toContain('Deskripsi foto');
+    for (const state of ['waiting', 'running'] as const) expect(findings(described(state))).toContain('AI sedang membaca foto');
+    expect(findings(described('no_room'))).toContain('Buat deskripsi');
+    expect(findings(described('done', { image_id: 'x', vlm: 'm', parts: [] }))).toContain('AI tidak dapat mendeskripsikan foto ini.');
+    const ws = described('failed');
+    ws.describeProblem = { message: 'Rusak.', detail: '', restart: false };
+    expect(findings(ws)).toContain('Deskripsi foto gagal dibuat. Rusak.');
+  });
+
+  it('stays folded for the next photo when the doctor folds it', () => {
+    const ws = described('done');
+    expect(findings(ws)).toMatch(/<details open/);
+    ws.descriptionOpen = false;
+    expect(findings(ws)).not.toMatch(/<details open/);
   });
 });
 

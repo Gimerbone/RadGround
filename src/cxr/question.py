@@ -2,7 +2,9 @@
 
 * About one of the 14 findings, or about anything abnormal, perhaps in one region: the boxes answer
   (``cxr.decision``).
-* About anything else, for example an organ, a blood value or a broken rib: MedGemma answers freely.
+* About anything else, for example an organ or a blood value: MedGemma answers freely.
+* About something that may be on this photo but is not one of the 14, for example pneumonia or a
+  broken rib (``look``): MedGemma looks at the photo itself and says what it sees.
 
 A question about "anything abnormal" is only for the boxes when every one of its words is known
 here. "Apakah kelainan kadar lemak dalam darah dapat diketahui dari foto ini?" has the word
@@ -102,6 +104,12 @@ _ADVICE = _words(
     r"|penanganan(?:nya)?|ditangani|prognosis(?:nya)?|sembuh|meninggal|emergency|urgent|sever\w+"
     r"|treat\w*|surgery|dangerous|sebaiknya|disarankan|rekomendasi(?:nya)?|saran(?:nya)?|should"
 )
+# About the patient's life or blood. Asked to look for it, MedGemma talks about the lungs instead.
+_NOT_ON_A_PHOTO = _words(
+    r"(?:pe|me)?rokok|smok\w*|riwayat|umur(?:nya)?|usia(?:nya)?|tua|muda|nama(?:nya)?|alergi|hamil"
+    r"|diabetes|gula|kolesterol|lemak|darah|hipertensi|tensi|demam|batuk|nyeri|sesak|age|old|young"
+    r"|history|allerg\w*|pregnant|blood|cholesterol|fever|cough\w*|pain"
+)
 _CAN_IT_BE_SEEN = re.compile(
     r"\b(?:dapat|bisa(?:kah)?|dapatkah|mungkin(?:kah)?|can|could|possible)\b.*\b(?:diketahui|dilihat"
     r"|terlihat|dinilai|dideteksi|terdeteksi|didiagnosis|ditentukan|diukur|dibaca|mengetahui|melihat"
@@ -123,7 +131,7 @@ _ABOUT_ILLNESS = _words(rf"penyakit(?:nya)?|diagnos\w*|(?:men)?derita|diderita|d
 _SIDES = {"kanan": _words("kanan|right"), "kiri": _words("kiri|left")}
 _HEIGHTS = {"atas": _words("atas|upper|apeks|apex"), "bawah": _words("bawah|lower|basal|basis")}
 
-Doubt = Literal["advice", "not_checked"]
+Doubt = Literal["advice", "look"]
 
 
 @dataclass(frozen=True)
@@ -178,7 +186,7 @@ def read(question: str) -> Question:
     doubt: Doubt | None = None
     if advice:
         doubt = "advice"
-    elif not knowledge and not _CAN_IT_BE_SEEN.search(question):
+    elif not (knowledge or _CAN_IT_BE_SEEN.search(question) or _NOT_ON_A_PHOTO.search(question)):
         if _YES_OR_NO.search(question) or _ABOUT_ILLNESS.search(question):
-            doubt = "not_checked"
+            doubt = "look"
     return Question(False, side=side, height=height, general_knowledge=knowledge, doubt=doubt)

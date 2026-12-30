@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -190,7 +191,7 @@ def test_models(tmp_path):
     free = ["Umur tidak dapat ditentukan dari foto ini."]
     pointed = []
 
-    def generate(_study, _found, _question, n, decided, about):
+    def generate(_study, _found, _question, n, decided, about, _suspected):
         pointed.append([f.label for f in about])
         return answers[n] if decided else free[0]
 
@@ -261,6 +262,53 @@ def test_second_opinion(tmp_path):
     # MedGemma needs the graphics card for itself.
     assert post(c, "/analyze", picture(), question="Apakah ada efusi?").status_code == 200
     assert room == ["k"]
+
+
+def test_the_photo_in_words(tmp_path):
+    c = client(tmp_path, detector=fake_detector(), answerer=service.Answerer("uji", None))
+    assert post(c, "/describe", picture()).json()["code"] == "no_model"
+    asked, busy, begun = [], threading.Event(), threading.Event()
+    lungs = "Tampak infiltrat di paru kiri."
+    text = f"Paru: {lungs}\nPleura dan diafragma: Tidak ada efusi pleura.\n"
+    text += "Jantung dan mediastinum: Jantung normal.\nTulang dan jaringan lunak: Tulang utuh."
+
+    def describe(_study, found, suspected, n, give_up):
+        asked.append((n, [f.label for f in found.findings], suspected))
+        if not busy.is_set():
+            return text
+        begun.set()
+        for _ in range(2000):
+            if give_up():
+                raise service.Interrupted
+            time.sleep(0.005)
+        raise AssertionError("nobody else came")
+
+    def generate(*_):
+        return "Jantung."
+
+    answerer = service.Answerer("uji", generate, describe=describe)
+    c = client(tmp_path, detector=fake_detector(), answerer=answerer)
+    question = "Apakah ada infiltrat?"
+    before = post(c, "/analyze", picture(), question=question).json()["checked"]
+    assert before["verdict"] == "cannot_judge"
+    for _ in range(2):  # the second time it is remembered
+        got = post(c, "/describe", picture()).json()
+        assert [p["part"] for p in got["parts"]] == ["lungs", "pleura", "heart", "bones"]
+        # The box is said, and "tidak ada" next to it is not.
+        assert got["parts"][1]["text"].startswith("Tampak Pleural effusion (sisi kanan")
+    assert asked == [(0, ["Pleural effusion"], frozenset())]
+    # An answer does not deny what the description on the screen says.
+    after = post(c, "/analyze", picture(), question=question).json()["checked"]
+    assert (after["verdict"], after["text"], after["warn"]) == ("possible", lungs, True)
+
+    # Nobody asked for it, so a question does not wait for its end.
+    busy.set()
+    other = picture("JPEG")
+    with ThreadPoolExecutor(1) as pool:
+        slow = pool.submit(post, c, "/describe", other)
+        assert begun.wait(20)
+        assert post(c, "/analyze", picture(), question="Organ apa ini?").status_code == 200
+        assert (slow.result().status_code, slow.result().json()["code"]) == (503, "interrupted")
 
 
 def test_models_are_loaded_early_and_boxes_do_not_wait_for_medgemma(tmp_path):

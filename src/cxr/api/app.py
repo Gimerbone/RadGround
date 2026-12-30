@@ -25,7 +25,7 @@ from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartParser
 from starlette.middleware.cors import CORSMiddleware
 
-from cxr.api.answerer import Answerer, NoRoom, load_answerer
+from cxr.api.answerer import Answerer, Interrupted, NoRoom, load_answerer
 from cxr.api.classifier import Classifier, load_classifier
 from cxr.api.detector import Detector, load_detector
 from cxr.api.reviews import (
@@ -38,8 +38,9 @@ from cxr.api.reviews import (
     Revisions,
 )
 from cxr.api.study import NotAnImage, Study, UnsupportedImage, read_study
-from cxr.checker import respond
+from cxr.checker import respond, suspicions
 from cxr.contracts import Classification, DetectorOutput, VlmAnswer
+from cxr.description import Description, describe_photo
 from cxr.pointing import MOST, Pointed, placed
 
 MAX_BYTES = 200 * 2**20
@@ -63,6 +64,7 @@ MESSAGES = {
     "no_model": "AI belum tersedia.",
     "no_room": "Memori kartu grafis tidak cukup untuk menjawab. "
     "Tutup aplikasi lain yang memakainya, lalu coba lagi.",
+    "interrupted": "Dihentikan karena ada permintaan lain.",
     "error": "Layanan mengalami kesalahan.",
 }
 
@@ -133,6 +135,26 @@ class Guard:
             await problem(413, "too_large")(scope, receive, send)
 
 
+class _Turns:
+    """A lock that knows whether somebody is waiting for it."""
+
+    def __init__(self) -> None:
+        self.lock, self.count, self.waiting = threading.Lock(), threading.Lock(), 0
+
+    def __enter__(self) -> None:
+        with self.count:
+            self.waiting += 1
+        self.lock.acquire()
+        with self.count:
+            self.waiting -= 1
+
+    def __exit__(self, *_) -> None:
+        self.lock.release()
+
+    def wanted(self) -> bool:
+        return self.waiting > 0
+
+
 class _Studies:
     """The last few opened files, so that /render and /detect need not decode them again."""
 
@@ -167,9 +189,10 @@ def create_app(
     detector = detector or load_detector(saved / "detector")
     answerer = answerer or load_answerer(saved / "vlm")
     classifier = classifier or load_classifier(saved / "classifier")
-    one_at_a_time = threading.Lock()  # one graphics card
+    one_at_a_time = _Turns()  # one graphics card
     seen: OrderedDict[str, DetectorOutput] = OrderedDict()
     judged: OrderedDict[str, Classification] = OrderedDict()
+    described: OrderedDict[str, Description] = OrderedDict()
 
     def remember(store: OrderedDict, key: str, make):
         """Keeps the last pictures, so that an answer is about what is on the screen."""
@@ -188,6 +211,18 @@ def create_app(
     def classify_with(model: Classifier, s: Study, found: DetectorOutput) -> Classification:
         return remember(judged, s.study_id, lambda: model.classify(s, found))
 
+    def with_room(work):
+        """MedGemma may need the graphics card for itself."""
+        try:
+            return work()
+        except NoRoom:
+            pass  # go on outside this block, which would keep a half-loaded model alive
+        if detector:
+            detector.make_room()
+        if classifier:
+            classifier.make_room()
+        return work()
+
     @app.exception_handler(NotAnImage)
     async def _not_an_image(*_):
         return problem(415, "not_an_image")
@@ -199,6 +234,10 @@ def create_app(
     @app.exception_handler(NoRoom)
     async def _no_room(*_):
         return problem(503, "no_room")
+
+    @app.exception_handler(Interrupted)
+    async def _interrupted(*_):
+        return problem(503, "interrupted")
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(*_):
@@ -299,16 +338,10 @@ def create_app(
             return problem(503, "no_model")
 
         def attempt(n: int, decided: VlmAnswer | None) -> str:
-            try:
-                text = answerer.generate(s, found, question, n, decided, boxes)
-            except NoRoom:
-                text = None
-            if text is None:  # after the except block, which would keep a half-loaded model alive
-                detector.make_room()
-                if classifier:
-                    classifier.make_room()
-                text = answerer.generate(s, found, question, n, decided, boxes)
-            return text
+            hints = suspicions(classes)
+            return with_room(
+                lambda: answerer.generate(s, found, question, n, decided, boxes, hints)
+            )
 
         with one_at_a_time:
             found = detect_with(detector, s)
@@ -317,11 +350,38 @@ def create_app(
             except ValueError:
                 return problem(422, "invalid")
             classes = classify_with(classifier, s, found) if classifier else None
-            checked = respond(attempt, found, question, detector.hits, classes, about=boxes)
+            seen = described[s.study_id].sentences if s.study_id in described else ()
+            checked = respond(
+                attempt, found, question, detector.hits, classes, about=boxes, seen=seen
+            )
         return {
             "detector": found.model_dump(mode="json"),
             "checked": checked.model_dump(mode="json"),
         }
+
+    @app.post("/describe")
+    def describe(image: ImageFile):
+        """Nobody asked for it, so it gives way as soon as anything else needs a model."""
+        s = studies.get(image)
+        if detector is None or answerer is None or answerer.describe is None:
+            return problem(503, "no_model")
+
+        def make() -> Description:
+            found = detect_with(detector, s)
+            classes = classify_with(classifier, s, found) if classifier else None
+            return describe_photo(
+                lambda n: with_room(
+                    lambda: answerer.describe(
+                        s, found, suspicions(classes), n, one_at_a_time.wanted
+                    )
+                ),
+                found,
+                classes,
+                answerer.version,
+            )
+
+        with one_at_a_time:
+            return remember(described, s.study_id, make).model_dump(mode="json")
 
     @app.get("/reviews/{study_id}")
     def get_review(study_id: Key):

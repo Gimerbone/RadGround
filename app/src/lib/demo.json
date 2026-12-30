@@ -165,6 +165,28 @@
    }
   ]
  },
+ "description": {
+  "image_id": "demo",
+  "vlm": "uji-1",
+  "parts": [
+   {
+    "part": "lungs",
+    "text": "Tampak Nodule/Mass (sisi kiri, zona atas). Kedua paru mengembang simetris. Tampak bayangan bulat di sisi kiri atas."
+   },
+   {
+    "part": "pleura",
+    "text": "Tampak Pleural effusion (sisi kanan, zona bawah). Sudut kostofrenikus kanan tumpul. Diafragma kiri berbatas tegas."
+   },
+   {
+    "part": "heart",
+    "text": "Tampak Cardiomegaly (garis tengah, zona tengah). Bayangan jantung lebih dari separuh lebar dada. Trakea berada di garis tengah."
+   },
+   {
+    "part": "bones",
+    "text": "Tidak tampak garis patah pada tulang yang terlihat."
+   }
+  ]
+ },
  "answers": [
   {
    "question": "Apakah ada efusi pleura?",
@@ -448,8 +470,8 @@
     },
     "checked": {
      "verdict": "found",
-     "text": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Bayangan bulat itu tampak berbatas tegas. Mungkin juga ada Atelectasis, tetapi AI tidak bisa menunjukkan lokasinya.",
-     "note": "Saat diuji, dugaan seperti ini benar pada sekitar 32 dari 100 foto.",
+     "text": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Bayangan bulat itu tampak berbatas tegas. Ada kemungkinan Atelectasis juga, tetapi lokasinya belum dapat ditunjukkan.",
+     "note": "Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto.",
      "warn": false,
      "boxes": [
       {
@@ -550,8 +572,8 @@
     },
     "checked": {
      "verdict": "possible",
-     "text": "[Demo] Mungkin ada Atelectasis, tetapi AI tidak bisa menunjukkan lokasinya.",
-     "note": "Saat diuji, dugaan seperti ini benar pada sekitar 32 dari 100 foto. Periksa sendiri fotonya.",
+     "text": "[Demo] Ada kemungkinan Atelectasis, tetapi lokasinya belum dapat ditunjukkan.",
+     "note": "Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto. Mohon dikonfirmasi pada foto.",
      "warn": true,
      "boxes": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
@@ -613,7 +635,7 @@
     "checked": {
      "verdict": "cannot_judge",
      "text": "[Demo] AI ini belum bisa menilai ada tidaknya Pneumothorax.",
-     "note": "Saat diuji, AI melewatkan Pneumothorax pada semua foto yang memilikinya. Periksa sendiri fotonya.",
+     "note": "Saat diuji, AI melewatkan Pneumothorax pada semua foto yang memilikinya. Mohon dikonfirmasi pada foto.",
      "warn": true,
      "boxes": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
@@ -798,8 +820,8 @@
     },
     "checked": {
      "verdict": "general",
-     "text": "[Demo] Tulang rusuk tampak utuh.",
-     "note": "AI belum diuji untuk pertanyaan seperti ini, jadi periksa sendiri fotonya.",
+     "text": "[Demo] Tidak tampak garis patah pada tulang rusuk.",
+     "note": "Ini kesan AI dari foto. Mohon dikonfirmasi pada foto dan data klinis pasien.",
      "warn": true,
      "boxes": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."

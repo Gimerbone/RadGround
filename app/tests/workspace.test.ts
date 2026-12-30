@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServiceError, type ServiceClient } from '../src/lib/client';
-import type { Classification, DetectorOutput, Priorities, Review, ReviewInput, Study } from '../src/lib/contracts';
+import type { Analysis, Classification, Description, DetectorOutput, Priorities, Review, ReviewInput, Study } from '../src/lib/contracts';
 import { StartError, type Desktop } from '../src/lib/desktop';
 import { ReadError, siftToOpen, sourceOf, type Source } from '../src/lib/files';
 import type { Box } from '../src/lib/geometry';
@@ -34,15 +34,16 @@ function later<T>() {
 }
 const settle = () => new Promise((done) => setTimeout(done));
 
-async function setup(options: { detector?: string | null; classifier?: string | null; client?: Partial<ServiceClient>; desktop?: Partial<Desktop>; open?: boolean } = {}) {
+async function setup(options: { detector?: string | null; classifier?: string | null; vlm?: string | null; client?: Partial<ServiceClient>; desktop?: Partial<Desktop>; open?: boolean } = {}) {
   let revision = 0;
   const client = {
-    health: vi.fn(async () => ({ status: 'ok' as const, models: { detector: options.detector ?? null, classifier: options.classifier ?? null, vlm: null } })),
-    prepare: vi.fn(async () => ({ ready: { detector: false, classifier: false, vlm: false } })),
+    health: vi.fn(async () => ({ status: 'ok' as const, models: { detector: options.detector ?? null, classifier: options.classifier ?? null, vlm: options.vlm ?? null } })),
+    prepare: vi.fn(async () => ({ ready: { detector: false, classifier: false, vlm: options.vlm != null } })),
     study: vi.fn(async () => study),
     render: vi.fn(async () => new Blob(['png'])),
     detect: vi.fn(async () => ai),
     classify: vi.fn(async () => python.classification as Classification),
+    describe: vi.fn(async () => python.description as Description),
     analyze: vi.fn(async () => Promise.reject(new ServiceError('no_model'))),
     priorities: vi.fn(async (): Promise<Priorities> => ({ revision: 0, saved_at: null, set_by: '', levels: {} })),
     savePriorities: vi.fn(async () => Promise.reject(new ServiceError('server'))),
@@ -244,6 +245,53 @@ describe('automatic findings', () => {
     late.resolve(python.classification as Classification);
     await settle();
     expect([ws.classes, ws.classify]).toEqual([null, 'idle']);
+  });
+
+  it('the photo is put into words last, and never becomes part of the review', async () => {
+    const classify = vi.fn(async () => python.classification as Classification);
+    const describe = vi.fn(async () => python.description as Description);
+    const { ws, client } = await setup({ detector: 'd1', classifier: 'k1', vlm: 'm1', client: { classify, describe } });
+    expect([ws.describe, ws.description, ws.dirty]).toEqual(['done', python.description, false]);
+    expect(classify.mock.invocationCallOrder[0]).toBeLessThan(describe.mock.invocationCallOrder[0]!);
+    await ws.save('draft');
+    expect(JSON.stringify(client.saveReview.mock.lastCall)).not.toContain('garis patah');
+    ws.close();
+    expect([ws.describe, ws.description]).toEqual(['idle', null]);
+    const without = await setup({ detector: 'd1', classifier: 'k1' });
+    expect(without.client.describe).not.toHaveBeenCalled();
+  });
+
+  it('a full graphics card is no error: the doctor can ask for the description later', async () => {
+    const prepare = vi.fn(async () => ({ ready: { detector: true, classifier: true, vlm: false } }));
+    const describe = vi.fn<ServiceClient['describe']>().mockRejectedValueOnce(new ServiceError('no_room')).mockResolvedValue(python.description as Description);
+    const { ws } = await setup({ detector: 'd1', vlm: 'm1', client: { prepare, describe } });
+    expect([ws.describe, ws.describeProblem]).toEqual(['no_room', null]);
+    expect(describe).not.toHaveBeenCalled();
+    await ws.describeNow();
+    expect(ws.describe).toBe('no_room');
+    await ws.describeNow();
+    expect([ws.describe, ws.warm]).toEqual(['done', 'ready']);
+  });
+
+  it('a question interrupts the description, which then starts again', async () => {
+    const first = later<Description>();
+    const describe = vi.fn<ServiceClient['describe']>().mockReturnValueOnce(first.promise).mockResolvedValue(python.description as Description);
+    const answer = later<Analysis>();
+    const { ws } = await setup({ detector: 'd1', vlm: 'm1', client: { describe, analyze: vi.fn(() => answer.promise) } });
+    expect(ws.describe).toBe('running');
+    void ws.ask('Apakah ada pneumonia?');
+    first.reject(new ServiceError('interrupted'));
+    await settle();
+    expect([ws.describe, ws.describeProblem, describe.mock.calls.length]).toEqual(['idle', null, 1]);
+    answer.resolve(python.analyses.look as unknown as Analysis);
+    await settle();
+    expect([ws.asking, ws.describe, describe.mock.calls.length]).toEqual([false, 'done', 2]);
+  });
+
+  it('a description that is interrupted again and again is given up', async () => {
+    const describe = vi.fn<ServiceClient['describe']>().mockRejectedValue(new ServiceError('interrupted'));
+    const { ws } = await setup({ detector: 'd1', vlm: 'm1', client: { describe } });
+    expect([ws.describe, describe.mock.calls.length]).toEqual(['idle', 3]);
   });
 
   it('of a picture that was closed are dropped', async () => {

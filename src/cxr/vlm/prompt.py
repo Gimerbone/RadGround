@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from cxr.contracts import DetectorOutput, Finding, VlmAnswer, dump_vlm_answer
+from cxr.description import PARTS
 from cxr.geometry import px_to_prompt
 from cxr.labels import mentioned_findings
 from cxr.question import read
@@ -45,6 +46,29 @@ FREE = (
     "daftar temuan detektor. Diagnosis pasti, kegawatan, dan pengobatan adalah keputusan dokter. "
     "Bila tidak yakin, katakan tidak yakin."
 )
+# When the question or the app wants to know what MedGemma itself sees. Told to name only what is in
+# the list of findings, it answered "tidak ada temuan yang menunjukkan pneumonia" about a photo on
+# which it does see one. The findings are only a hint here, which spares many false alarms on
+# healthy photos (docs/models.md).
+# Told only that right and left are the patient's, it put the shadow of a pneumonia on the wrong
+# side.
+READER = (
+    "Anda dokter radiologi yang membaca satu foto rontgen dada frontal. Sisi kiri gambar adalah "
+    "sisi kanan pasien, dan sisi kanan gambar adalah sisi kiri pasien. Selalu tulis sisi pasien."
+)
+LOOK = (
+    f"{READER} Lihat sendiri fotonya. Jawab dalam bahasa Indonesia, paling banyak tiga kalimat, "
+    "dengan istilah laporan radiologi."
+)
+# Begun like this it says first what it sees. Left alone it began with "Tidak ada pneumonia" and
+# then described one, or answered an Indonesian question in English.
+LOOK_BEGINS = "Pada foto ini"
+# Asked for the "letak dan bentuk kelainan" too, it found a shadow on 12 of 19 healthy photos.
+DESCRIBE = (
+    "Deskripsikan apa yang terlihat pada foto ini, dengan satu sampai tiga kalimat lengkap untuk "
+    "setiap bagian:\n" + "\n".join(f"{name}:" for name in PARTS.values())
+)
+DESCRIPTION_BEGINS = f"{PARTS['lungs']}:"
 # Textbook facts. Without them MedGemma puts the lungs in the middle of the chest (docs/models.md).
 FACTS = (
     "Fakta dasar: di tengah dada, di antara kedua paru, ada jantung, aorta, trakea, dan tulang "
@@ -120,6 +144,17 @@ def _pointed_text(about: Sequence[Finding]) -> str:
     )
 
 
+def _given(detector: DetectorOutput, suspected: Collection[str]) -> str:
+    found = [f"{f.label} (sisi {f.side}, zona {f.zone})" for f in detector.findings]
+    listed = f"Temuan pemeriksaan otomatis, bisa keliru: {'; '.join(found) or 'tidak ada'}."
+    return f"{listed} Kemungkinan lain: {', '.join(sorted(suspected))}." if suspected else listed
+
+
+def _asked(question: str) -> str:
+    language = "\nAnswer in English." if _ENGLISH.search(question) else ""
+    return f"Pertanyaan: {question.strip()}{language}"
+
+
 def free_text(
     question: str,
     detector: DetectorOutput,
@@ -127,8 +162,7 @@ def free_text(
 ) -> str:
     """Without scores and coordinates: MedGemma would repeat them. Asked about some boxes it does
     not hear of the others, unless the question names them, because it would explain those too."""
-    language = "\nAnswer in English." if _ENGLISH.search(question) else ""
-    asked = f"Pertanyaan: {question.strip()}{language}"
+    asked = _asked(question)
     named = mentioned_findings(question)
     if not about and read(question).general_knowledge and not _THIS_ONE.search(question):
         # With the findings it answers "tidak dapat ditentukan dari foto ini".
@@ -173,10 +207,24 @@ def free_messages(
     question: str,
     detector: DetectorOutput,
     about: Sequence[Finding] = (),
+    suspected: Collection[str] = (),
 ) -> list[dict]:
-    """``about``: boxes that the question points to."""
+    """``about``: boxes that the question points to. ``suspected``: findings without a box."""
+    if not about and read(question).doubt == "look":
+        text = f"{_given(detector, suspected)}\n\nPertanyaan: {question.strip()}"
+        return _conversation([image], LOOK, text)
     text = free_text(question, detector, about)
     return _conversation([image], f"{FREE} {FACTS}", text)
+
+
+def free_beginning(question: str, about: Sequence[Finding] = ()) -> str:
+    return LOOK_BEGINS if not about and read(question).doubt == "look" else ""
+
+
+def description_messages(
+    image, detector: DetectorOutput, suspected: Collection[str] = ()
+) -> list[dict]:
+    return _conversation([image], READER, f"{_given(detector, suspected)}\n\n{DESCRIBE}")
 
 
 def _parts(text: str) -> list[str]:
@@ -187,7 +235,7 @@ def echoes(text: str) -> bool:
     """The model reads its instruction back instead of answering. ``FACTS`` may be an answer, and
     so may words from the middle of a sentence: "Itu tidak bisa diketahui dari foto ini"."""
     said = [p for p in _parts(text) if len(p.split()) >= 5]
-    return any(own.startswith(p) for p in said for own in _parts(FREE))
+    return any(own.startswith(p) for p in said for own in _parts(f"{FREE} {LOOK}"))
 
 
 def before_echo(text: str) -> str:

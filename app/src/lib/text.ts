@@ -1,6 +1,6 @@
 /** Wording that more than one component needs, or that follows from data. */
 import { leadOf, needsCheck, topLabels, type Case, type Filter } from './cases';
-import { FINDINGS, type CheckedAnswer, type ClassScore, type Finding, type Label, type Level, type Levels, type Pointed, type Study } from './contracts';
+import { FINDINGS, type CheckedAnswer, type Description, type ClassScore, type Finding, type Label, type Level, type Levels, type Pointed, type Study } from './contracts';
 import type { Origin } from './review';
 
 /**
@@ -21,10 +21,17 @@ export const headingOf = ({ verdict }: CheckedAnswer, about: Pointed[]): string 
 
 export const NO_ANSWER_TEXT = 'AI tidak bisa menjawab ini. Coba tanyakan lagi, atau ubah pertanyaannya.';
 
+export const PART_TEXT: Record<Description['parts'][number]['part'], string> = {
+  lungs: 'Paru',
+  pleura: 'Pleura dan diafragma',
+  heart: 'Jantung dan mediastinum',
+  bones: 'Tulang dan jaringan lunak',
+};
+
 /** What a suspicion is worth. The same words as in an answer (src/cxr/decision.py). */
 export const worthText = ({ right, hints }: ClassScore): string => {
   const share = right === 0 ? 'tidak satu pun foto' : right === hints ? 'semua foto' : `sekitar ${Math.min(99, Math.max(1, Math.round((100 * right) / hints)))} dari 100 foto`;
-  return `Saat diuji, dugaan seperti ini benar pada ${share}.`;
+  return `Saat diuji, dugaan serupa benar pada ${share}.`;
 };
 
 /** The numbers of the boxes that a question names, as in "Apa arti kotak 2 dan 3?". */

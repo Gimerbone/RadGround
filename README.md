@@ -10,23 +10,29 @@ RadGround is a desktop app for frontal chest X-rays. It marks findings with boxe
 > [!WARNING]
 > **Research prototype. Not for diagnosis.** It misses findings, and some kinds it never finds ([How well it works](#how-well-it-works)). A doctor has to check every result.
 
-![An answer and the box it rests on, on a drawn picture](docs/images/app.png)
+![RadGround on a public chest X-ray: asked whether there is pneumonia, it describes a shadow in the lower left lung](docs/images/pneumonia.png)
 
-<p align="center"><em>A drawn picture with invented findings, not a patient.</em></p>
+<p align="center"><em>Asked "Apakah ada pneumonia?", RadGround points to the lower left lung. The CDC describes this X-ray as early pneumonia of the left lower lobe.<br>X-ray: CDC/ Dr. Thomas Hooten, <a href="https://wwwn.cdc.gov/PHIL/Details.aspx?pid=5800">PHIL #5800</a>, public domain. The CDC does not endorse this project.</em></p>
 
 ## What it does
 
 - **Opens** DICOM, PNG and JPEG, one at a time or a whole folder as a list. DICOM details stay in a side panel until someone wants them.
 - **Marks 14 kinds of findings** with boxes, each kind in its own colour.
+- **Describes the photo in words**, part by part: lungs, pleura and diaphragm, heart and mediastinum, bones and soft tissue.
 - **Answers questions in Indonesian**: about findings, a region of the lungs, one particular box, or anything else. It suggests questions that fit the picture.
 - **Says when it does not know.** Besides "Ditemukan" and "Tidak ditemukan" there is "Mungkin ada" and "Tidak bisa dinilai".
 - **Lets the doctor decide**: move, resize, rename, add or remove boxes, then save. The AI's own version is kept next to the doctor's.
+
+| The photo in words | An answer and the box it rests on |
+|---|---|
+| ![The description of the same public X-ray, part by part](docs/images/description.png) | ![A box around the effusion that the answer names, on a drawn picture](docs/images/app.png) |
+| The X-ray of the CDC from above. Nobody has confirmed the hint at fibrosis: the CDC names only the pneumonia. | A drawn picture with invented findings, not a patient. |
 
 ## How it works
 
 1. **RT-DETRv2** finds the boxes. They decide what is there and where.
 2. **A small classifier on RAD-DINO** looks at the whole picture and hints at what the boxes may have missed ("Mungkin ada").
-3. **MedGemma 1.5 4B** explains the answer, and answers questions that are not about the 14 findings.
+3. **MedGemma 1.5 4B** describes the photo, explains the answers, and says what it sees when a question is not about the 14 findings ("Apakah ada pneumonia?"). That is an impression and always marked as one.
 4. **Plain code** compares the text with the boxes and leaves out what contradicts them.
 
 ## Hardware
@@ -90,11 +96,11 @@ The share of pictures with a box comes from 5,174 training pictures, each judged
 
 Half of these questions are about something that is there. That is far more than in daily work, where "Mungkin ada" will be right much less often.
 
-What MedGemma writes by itself has not been checked by a doctor and can be wrong. The app says so below every such answer.
+What MedGemma writes by itself, such as the description, has not been checked by a doctor and is often wrong. On 87 validation pictures it mentioned a lung shadow on 27 of 30 that had a consolidation or infiltration, on 2 of 19 healthy ones, but also on 12 of 27 with only other findings. The app asks the reader to confirm every such text.
 
 ## Data and privacy
 
-- The models learned from [VinDr-CXR](https://physionet.org/content/vindr-cxr/1.0.0/), which PhysioNet gives out under its own terms. **No X-rays, image IDs, annotations or model weights are in this repository.** The screenshots show drawn pictures.
+- The models learned from [VinDr-CXR](https://physionet.org/content/vindr-cxr/1.0.0/), which PhysioNet gives out under its own terms. **No X-rays, image IDs, annotations or model weights are in this repository.** The screenshots show drawn pictures and one public X-ray of the CDC ([docs/images/phil-5800.jpg](docs/images/phil-5800.jpg)).
 - The app talks only to its own service on the same computer. No telemetry, no cloud.
 - Reviews are files in `data/reviews`, which Git ignores.
 
@@ -117,7 +123,7 @@ What MedGemma writes by itself has not been checked by a doctor and can be wrong
 uv run pytest -q
 ```
 
-The tests use drawn pictures only. Those of the app are listed in [app/README.md](app/README.md#check).
+The tests use drawn pictures, and one of them the public X-ray of the CDC. Those of the app are listed in [app/README.md](app/README.md#check).
 
 Before the first push, add the check that keeps X-rays, image IDs and secrets out of GitHub (in Git Bash):
 

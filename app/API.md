@@ -36,6 +36,7 @@ The app starts the service itself:
 | 422 | `unsupported_image` / `invalid` | A DICOM without one greyscale picture / a request that breaks the contract |
 | 503 | `no_model` | This model is not installed yet |
 | 503 | `no_room` | Other programs use too much of the graphics card for an answer |
+| 503 | `interrupted` | Only `/describe`: another request needed a model. Ask again later |
 
 "Original pixels" are those of the DICOM pixel matrix, or of a PNG/JPEG **after** its EXIF orientation.
 
@@ -104,6 +105,25 @@ classifier both exist: it looks for the boxes first if `/detect` was not called.
 - `possible`: the score is above `limit` and there is no box of this finding. In the test `right` of `hints` such hints were right.
 - It says nothing about where, and it is not part of a review.
 
+## POST /describe
+
+`image` -> `Description` (contract E), what the photo looks like in MedGemma's words. 503 `no_model` until the detector and
+MedGemma both exist. Takes 5 to 10 seconds. Nobody asked for it, so it **gives way**: as soon as another request waits for a
+model it stops with 503 `interrupted`. The app asks again after the answer. Remembered like the boxes.
+
+```json
+{"image_id": "...", "vlm": "medgemma-1.5-4b-untrained-20261229", "parts": [
+  {"part": "lungs", "text": "Tampak konsolidasi di lobus bawah paru kiri."},
+  {"part": "heart", "text": "Ukuran jantung normal."}
+]}
+```
+
+- `parts`: `lungs`, `pleura` (with the diaphragm), `heart` (with the mediastinum), `bones` (with soft tissue), always in this order.
+  A part is left out when nothing usable was written about it.
+- It may name what no box shows. It never denies a box or a suspicion of `/classify`, and never rules out a pneumothorax
+  (`cxr/description.py`). Every box is named in its part.
+- It is an impression, not part of a review.
+
 ## POST /analyze
 
 `image`, `question` (1 to 500 characters) and, if the question points to boxes, `about` ->
@@ -130,10 +150,10 @@ an unknown label is 422 `invalid`.
 | `verdict` | Meaning | `warn` |
 |---|---|---|
 | `found` | There is a box for it | no |
-| `possible` | No box, but `/classify` suspects it | yes |
+| `possible` | No box, but `/classify` suspects it, or the text of `/describe` names it | yes |
 | `not_found` | Neither | no |
 | `cannot_judge` | Neither, for a finding that the box model shows on fewer than 1 in 5 of the pictures that have it | yes |
-| `general` | A question that is not about the 14 findings, or one about boxes (`about`). `text` then begins with what each box is | when it asks for urgency or treatment, or claims something nobody checked |
+| `general` | A question that is not about the 14 findings, or one about boxes (`about`). `text` then begins with what each box is | when it asks for urgency or treatment, or gives an impression of this photo that no box confirms |
 | `null` | MedGemma gave nothing usable twice. `text` is empty | no |
 
 - `note`: what such an answer was worth when tested, or why the reader has to look. Shown behind `text`, softer.

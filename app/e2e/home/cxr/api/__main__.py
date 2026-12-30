@@ -25,7 +25,7 @@ if os.environ.get("E2E_MODELS"):
 
     invented = json.loads(Path(os.environ["E2E_FOUND"]).read_text())
 
-    from cxr.api.app import Answerer, Classifier, Detector, create_app
+    from cxr.api.app import Answerer, Classifier, Detector, Interrupted, create_app
     from cxr.contracts import build_classification, build_detector_output
     from cxr.labels import FINDINGS
 
@@ -50,7 +50,7 @@ if os.environ.get("E2E_MODELS"):
         found = [(n, s, (a * w, b * h, c * w, d * h)) for n, s, (a, b, c, d) in findings]
         return build_detector_output(study.study_id, w, h, found, study.midline_px)
 
-    def generate(study, found, question, attempt, decided, about):
+    def generate(study, found, question, attempt, decided, about, suspected):
         if about:
             return "Batasnya tampak tegas."
         if decided is None:
@@ -65,6 +65,19 @@ if os.environ.get("E2E_MODELS"):
             }
         )
 
+    def describe(study, found, suspected, attempt, give_up):
+        """Slow enough to be seen, and to be interrupted by a question."""
+        for _ in range(20):
+            if give_up():
+                raise Interrupted
+            time.sleep(0.1)
+        return (
+            "Paru: Corakan paru tampak meningkat di sisi kiri.\n"
+            "Pleura dan diafragma: Tidak ada efusi pleura. Diafragma kiri terlihat jelas.\n"
+            "Jantung dan mediastinum: Mediastinum berada di tengah.\n"
+            "Tulang dan jaringan lunak: Tulang tampak utuh."
+        )
+
     def classify(study, found):
         """Suspects atelectasis on the usual picture, and pneumothorax on one of the list."""
         name = invented.get(study.study_id, {"name": ""})["name"]
@@ -76,7 +89,7 @@ if os.environ.get("E2E_MODELS"):
     HITS = {"Pleural effusion": (6, 10), "any": (9, 10)}
 
     service["create_app"] = lambda token, saved: create_app(
-        token, saved, Detector("uji-1", detect, hits=HITS), Answerer("uji-1", generate), Classifier("uji-1", classify)
+        token, saved, Detector("uji-1", detect, hits=HITS), Answerer("uji-1", generate, describe=describe), Classifier("uji-1", classify)
     )
 
 sys.argv += ["--saved", os.environ["E2E_SAVED"]]

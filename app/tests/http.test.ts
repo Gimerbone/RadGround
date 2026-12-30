@@ -113,6 +113,7 @@ describe('client', () => {
     [422, 'invalid'],
     [503, 'no_model'],
     [503, 'no_room'],
+    [503, 'interrupted'],
   ])('%i %s shows the message of the service', async (status, code) => {
     const client = await serve(json(status, { code, message: 'Pesan layanan.' }));
     await expect(client.study(file)).rejects.toMatchObject({ kind: code, message: 'Pesan layanan.' });

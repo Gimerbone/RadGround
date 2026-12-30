@@ -3,13 +3,28 @@ from pathlib import Path
 
 import pytest
 
-from cxr.checker import ADVICE, GENERAL, NOT_CHECKED, respond
-from cxr.contracts import build_detector_output, free_answer_ended, parse_free_answer
+from cxr.checker import ADVICE, GENERAL, IMPRESSION, respond
+from cxr.contracts import (
+    build_classification,
+    build_detector_output,
+    free_answer_ended,
+    parse_free_answer,
+)
 from cxr.data.vqa_build import QUESTIONS
 from cxr.decision import ANY, decide
 from cxr.labels import FINDINGS
 from cxr.question import REGIONS, read
-from cxr.vlm.prompt import FACTS, FREE, before_echo, echoes, free_messages, free_text
+from cxr.vlm.prompt import (
+    FACTS,
+    FREE,
+    LOOK,
+    LOOK_BEGINS,
+    before_echo,
+    echoes,
+    free_beginning,
+    free_messages,
+    free_text,
+)
 
 RIGHT, LEFT, HEART = (50, 700, 300, 900), (700, 100, 950, 300), (300, 500, 750, 800)
 DET = build_detector_output(
@@ -73,10 +88,10 @@ def test_questions_for_the_boxes(question, findings, regions, side, height):
         ("Apa itu kardiomegali?", None),
         ("Apa penyebab efusi pleura?", None),
         ("Siapa presiden Indonesia?", None),
-        ("Apakah ada kelainan pada tulang rusuk?", "not_checked"),
-        ("Apakah ada patah tulang rusuk?", "not_checked"),
-        ("Apakah ada efusi perikardium?", "not_checked"),
-        ("Penyakit apa yang diderita pasien ini?", "not_checked"),
+        ("Apakah ada kelainan pada tulang rusuk?", "look"),
+        ("Apakah ada patah tulang rusuk?", "look"),
+        ("Apakah ada efusi perikardium?", "look"),
+        ("Penyakit apa yang diderita pasien ini?", "look"),
         ("Apakah efusi pleura ini berbahaya?", "advice"),
         ("Obat apa yang cocok untuk pasien ini?", "advice"),
         ("Pemeriksaan apa yang sebaiknya dilakukan selanjutnya?", "advice"),
@@ -127,7 +142,7 @@ def test_above_and_below():
 
 def test_what_the_boxes_do_not_know_is_not_passed_over():
     text = decide("Apakah ada efusi pleura atau patah tulang?", DET, HITS).answer.jawaban
-    assert text.endswith("jadi belum dijawab: patah tulang.")
+    assert text.endswith("dalam jawaban ini: patah tulang. Tanyakan secara terpisah.")
 
 
 def test_regions_cover_every_finding_once_or_more():
@@ -157,7 +172,7 @@ def free(question, *texts):
         (ORGAN, "Jantung. Tidak tampak efusi pleura.", "Jantung.", GENERAL),
         (ORGAN, "Jantung. Tidak tampak pneumotoraks.", "Jantung.", GENERAL),
         (BLOOD, "Tidak, itu tidak dapat diketahui dari foto ini. Perlu tes darah.", None, GENERAL),
-        ("Apakah ada patah tulang rusuk?", "Tidak terlihat patah tulang.", None, NOT_CHECKED),
+        ("Apakah ada patah tulang rusuk?", "Tidak terlihat patah tulang.", None, IMPRESSION),
         ("Apakah pasien ini perokok?", "Itu tidak dapat ditentukan dari foto.", None, GENERAL),
         ("Seberapa parah kondisinya?", "Itu tidak dapat ditentukan dari foto.", None, ADVICE),
         ("Berapa lama foto ini berlaku?", "Pasien harus segera dioperasi.", None, ADVICE),
@@ -168,6 +183,91 @@ def test_a_free_answer_fits_the_boxes(question, text, kept, note):
     r, tries = free(question, text)
     assert (r.verdict, r.text, r.note, tries) == ("general", kept or text, note, 1)
     assert r.warn == (note != GENERAL)
+
+
+PNEUMONIA = "Apakah ada pneumonia?"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Apakah pasien ini perokok?",
+        "Apakah umur pasien ini di atas 50?",
+        "Apakah ada riwayat asma?",
+    ],
+)
+def test_what_no_photo_shows_is_not_looked_for(question):
+    assert read(question).doubt is None and free_beginning(question) == ""
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        (
+            "Tampak konsolidasi di paru kiri, yang tampak sebagai area yang lebih gelap.",
+            "Tampak konsolidasi di paru kiri.",
+        ),
+        ("Tampak opasitas yang lebih gelap di paru kiri.", "Tampak opasitas di paru kiri."),
+        ("Lapang paru kiri tampak lebih gelap.", "Lapang paru kiri tampak lebih gelap."),
+    ],
+)
+def test_a_dense_finding_is_not_called_dark(said, kept):
+    assert free(PNEUMONIA, said)[0].text == kept
+    assert free(PNEUMONIA, f"{kept} {PNEUMONIA}")[0].text == kept  # nor is the question repeated
+
+
+def test_asked_for_what_the_boxes_do_not_know_medgemma_says_what_it_sees():
+    """The owner's example of 30 December 2026: the photo shows pneumonia and has no box."""
+    system, user = free_messages(None, PNEUMONIA, DET)
+    assert system["content"][0]["text"] == LOOK
+    assert free_beginning(PNEUMONIA) == LOOK_BEGINS and free_beginning(ORGAN) == ""
+    assert free_beginning(PNEUMONIA, DET.findings[:1]) == ""  # then the box is the subject
+    # Told to keep to the list of findings, it only repeated that the list is empty.
+    text = user["content"][-1]["text"]
+    assert "bisa keliru" in text and text.endswith(f"Pertanyaan: {PNEUMONIA}")
+    seen = "Tampak infiltrat di lobus bawah paru kiri, yang sesuai dengan pneumonia."
+    r, tries = free(PNEUMONIA, seen)
+    assert (r.verdict, r.text, r.note, r.warn, tries) == ("general", seen, IMPRESSION, True, 1)
+    assert "belum diuji" not in IMPRESSION and "dikonfirmasi" in IMPRESSION
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        "Tidak tampak efusi pleura.",  # it has a box
+        "Tampak nodul di paru kanan bawah.",  # the box is on the upper left
+        "Tidak tampak pneumotoraks.",  # nothing here can rule that out
+        "Tidak tampak atelektasis.",  # the second opinion suspects it
+    ],
+)
+def test_its_own_look_does_not_argue_with_what_is_on_the_screen(wrong):
+    scores = {f: 0.3 if f == "Atelectasis" else 0.0 for f in FINDINGS}
+    same = dict.fromkeys
+    classes = build_classification("k", scores, same(FINDINGS, 0.1), same(FINDINGS, (1, 4)), DET)
+    good = "Tampak infiltrat di paru kiri."
+    r = respond(lambda *_: f"{wrong} {good}", DET, PNEUMONIA, HITS, classes)
+    assert r.text == good
+
+
+@pytest.mark.parametrize(
+    ("question", "seen", "verdict"),
+    [
+        ("Apakah ada konsolidasi?", "Tampak konsolidasi di paru kiri bawah.", "possible"),
+        ("Apakah ada konsolidasi di kanan?", "Tampak konsolidasi di paru kiri.", "cannot_judge"),
+        ("Apakah ada konsolidasi?", "Tidak tampak konsolidasi.", "cannot_judge"),
+        ("Apakah ada nodul?", "Tampak nodul di paru kiri.", "found"),  # the box is the answer
+    ],
+)
+def test_an_answer_does_not_deny_what_the_description_says(question, seen, verdict):
+    r = respond(lambda *_: "", DET, question, HITS, seen=["Corakan normal.", seen])
+    assert r.verdict == verdict
+    if verdict == "possible":
+        assert (r.text, r.note, r.warn, r.boxes) == (seen, IMPRESSION, True, [])
+    empty = build_detector_output("x", 1000, 1000, [])
+    assert respond(lambda *_: "", empty, "Apakah foto ini normal?", HITS).verdict == "not_found"
+    seen = ["Tampak konsolidasi di paru kiri."]
+    r = respond(lambda *_: "", empty, "Apakah foto ini normal?", HITS, seen=seen)
+    assert (r.verdict, r.text) == ("possible", seen[0])
 
 
 def test_when_nothing_of_it_fits_medgemma_is_asked_once_more():

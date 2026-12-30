@@ -33,6 +33,7 @@ async function opened() {
     study: async () => study,
     render: async () => new Blob(['png']),
     detect: async () => ai,
+    describe: async () => python.description,
     analyze: async (_: Blob, question: string, about: Pointed[]) => {
       asked.push({ question, about });
       return analysis;

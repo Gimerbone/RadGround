@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,11 +21,22 @@ from transformers.utils.logging import disable_progress_bar
 
 from cxr.contracts import DetectorOutput, Finding, VlmAnswer, free_answer_ended
 from cxr.data.dicom import LONGEST, resize_longest
+from cxr.description import ended as description_ended
 from cxr.geometry import pad_to_square
-from cxr.vlm.prompt import before_echo, beginning, echoes, free_messages, messages
+from cxr.vlm.prompt import (
+    DESCRIPTION_BEGINS,
+    before_echo,
+    beginning,
+    description_messages,
+    echoes,
+    free_beginning,
+    free_messages,
+    messages,
+)
 
 MAX_NEW_TOKENS = 320
 MAX_FREE_TOKENS = 220  # three long sentences
+MAX_DESCRIPTION_TOKENS = 260
 
 
 @dataclass(frozen=True)
@@ -106,6 +117,18 @@ def _how(attempt: int) -> dict:
     )
 
 
+def _go_on(vlm: Vlm, inputs, start: str) -> int:
+    """Lets every answer begin with ``start``. Returns where the answers begin."""
+    pictures, asked = inputs["input_ids"].shape
+    ids = vlm.processor.tokenizer(start, add_special_tokens=False, return_tensors="pt")
+    ids = ids["input_ids"].to(vlm.model.device).expand(pictures, -1)
+    for name in ("input_ids", "attention_mask", "token_type_ids"):
+        more = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}
+        more = more.get(name, torch.zeros_like(ids))
+        inputs[name] = torch.cat([inputs[name], more], dim=1)
+    return asked
+
+
 @torch.inference_mode()
 def answer(
     vlm: Vlm,
@@ -118,15 +141,7 @@ def answer(
     """The whole answer as text. With ``decided`` the model only writes the reason."""
     asked_for = messages(prepared(pixels), question, found, decided is not None)
     inputs = _inputs(vlm, asked_for)
-    start = vlm.processor.tokenizer(
-        beginning(decided), add_special_tokens=False, return_tensors="pt"
-    )
-    start = start["input_ids"].to(vlm.model.device)
-    asked = inputs["input_ids"].shape[1]
-    for name in ("input_ids", "attention_mask", "token_type_ids"):
-        more = {"input_ids": start, "attention_mask": torch.ones_like(start)}
-        more = more.get(name, torch.zeros_like(start))
-        inputs[name] = torch.cat([inputs[name], more], dim=1)
+    asked = _go_on(vlm, inputs, beginning(decided))
 
     def text_of(ids: torch.Tensor) -> str:
         return vlm.processor.decode(ids[asked:], skip_special_tokens=True)
@@ -147,11 +162,13 @@ def talk(
     found: DetectorOutput,
     attempt: int = 0,
     about: Sequence[Finding] = (),
+    suspected: Collection[str] = (),
 ) -> str:
     """A free answer in plain sentences, for questions that the boxes cannot answer, or about
     boxes that the doctor points to."""
-    inputs = _inputs(vlm, free_messages(prepared(pixels), question, found, about))
-    asked = inputs["input_ids"].shape[1]
+    inputs = _inputs(vlm, free_messages(prepared(pixels), question, found, about, suspected))
+    start = free_beginning(question, about)
+    asked = _go_on(vlm, inputs, start) if start else inputs["input_ids"].shape[1]
 
     def text_of(ids: torch.Tensor) -> str:
         return vlm.processor.decode(ids[asked:], skip_special_tokens=True)
@@ -164,3 +181,26 @@ def talk(
         **inputs, max_new_tokens=MAX_FREE_TOKENS, stopping_criteria=stop, **_how(attempt)
     )
     return before_echo(text_of(out[0]))
+
+
+@torch.inference_mode()
+def describe(
+    vlm: Vlm,
+    pixels: np.ndarray,
+    found: DetectorOutput,
+    suspected: Collection[str] = (),
+    attempt: int = 0,
+    give_up: Callable[[], bool] = lambda: False,
+) -> str:
+    """What the photo looks like, part by part (``cxr.description``)."""
+    inputs = _inputs(vlm, description_messages(prepared(pixels), found, suspected))
+    asked = _go_on(vlm, inputs, DESCRIPTION_BEGINS)
+
+    def text_of(ids: torch.Tensor) -> str:
+        return vlm.processor.decode(ids[asked:], skip_special_tokens=True)
+
+    stop = [WhenComplete(text_of, lambda text: give_up() or description_ended(text))]
+    out = vlm.model.generate(
+        **inputs, max_new_tokens=MAX_DESCRIPTION_TOKENS, stopping_criteria=stop, **_how(attempt)
+    )
+    return text_of(out[0])

@@ -109,7 +109,7 @@ def _worth(hints: Sequence[ClassScore]) -> str:
     shares = [f"{_of_100(h.right, h.hints)} untuk {h.label}" for h in hints]
     if len(hints) == 1:
         shares = [_of_100(hints[0].right, hints[0].hints)]
-    return f"Saat diuji, dugaan seperti ini benar pada {_join(shares)}."
+    return f"Saat diuji, dugaan serupa benar pada {_join(shares)}."
 
 
 def _called(name: str) -> str:
@@ -153,8 +153,8 @@ def decide(
     if hints:
         names = _join([c.label for c in hints])
         says.append(
-            f"Mungkin {'juga ' if boxes else ''}ada {names}, "
-            "tetapi AI tidak bisa menunjukkan lokasinya."
+            f"Ada kemungkinan {names}{' juga' if boxes else ''}, "
+            "tetapi lokasinya belum dapat ditunjukkan."
         )
     if ANY in absent:
         says.append(f"AI tidak menemukan kelainan{where or ' pada foto ini'}.")
@@ -171,12 +171,12 @@ def decide(
         says.append(f"Temuan lain pada foto: {_listed(others)}.")
     if q.outside:
         names = _join(q.outside)
-        says.append(f"Di luar jenis temuan yang dikenal AI, jadi belum dijawab: {names}.")
+        says.append(f"Belum termasuk dalam jawaban ini: {names}. Tanyakan secara terpisah.")
 
     verdict: Verdict = (
         "found" if boxes else "possible" if hints else "cannot_judge" if blind else "not_found"
     )
     notes = [_worth(hints) if hints else "", _missed(hits, missing)]
     if verdict in ("possible", "cannot_judge"):
-        notes.append("Periksa sendiri fotonya.")
+        notes.append("Mohon dikonfirmasi pada foto.")
     return Decision(verdict, says, " ".join(filter(None, notes)), boxes, asked, hints)

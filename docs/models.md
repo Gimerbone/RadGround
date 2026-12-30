@@ -4,7 +4,7 @@
 |---|---|---|
 | RT-DETRv2 R50 (since the evening of 29 December 2026; before that MM Grounding DINO Tiny) | Finds the boxes | `data/detector` |
 | RAD-DINO with a small classifier of our own (since 30 December 2026) | Scores the 14 findings for the whole picture, for "Mungkin ada" | `data/classifier` |
-| MedGemma 1.5 4B, 4 bits | Explains the answers that the boxes give, writes no coordinates | `data/vlm` |
+| MedGemma 1.5 4B, 4 bits | Describes the photo, explains the answers that the boxes give, answers other questions. Writes no coordinates | `data/vlm` |
 
 Nothing in `data/` goes to Git. Every version has its own folder under `releases`, and nothing is ever overwritten.
 
@@ -85,13 +85,35 @@ What the app does with a question (`cxr/question.py` sorts it, then `cxr/decisio
 | Without both | Tidak ditemukan | Plus how often such a finding is missed | Adds a description |
 | Without both, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | Finding nothing says nothing here | Is not asked: its reason would sound like an answer |
 | About boxes the doctor points to | Tentang kotak 3 | What the box is, where, and how often such boxes were right | Explains it |
+| About something the boxes do not know ("Apakah ada pneumonia?", "Apakah ada patah tulang rusuk?") | Jawaban AI, with a warning | What MedGemma sees itself, as an impression to be confirmed | Looks at the photo itself |
 | Anything else ("Organ apa yang ada di bagian tengah dada?") | Jawaban AI | Up to three plain sentences, and that they can be wrong | Answers freely |
 
 ### One answer without contradictions (30 December 2026)
 
 - **The owner asked for one text**, without models or "kotak AI", and never "tidak ditemukan" above an explanation that names a finding.
 - **Sentences by MedGemma that do not fit are left out**, before anything is shown: a finding without a box, a denied box, a wrong side or height, "tidak ada kelainan" (the heading says that, with its worth), illnesses outside the 14 findings.
-- **When MedGemma notices something that no box shows, the app does not pass it on.** Measured on the 197 validation pictures without any box: in 16 cases MedGemma named a finding as present. Two or more radiologists agreed in 1 case, at least one in 3. As "Mungkin ada" that would be a false alarm 15 times out of 16. The classifier's suspicions, which are right far more often, do become "Mungkin ada".
+- **In the reason next to a verdict, what only MedGemma notices is not passed on.** (Since the evening it is shown elsewhere, as an impression: see "What MedGemma sees itself".) Measured on the 197 validation pictures without any box: in 16 cases MedGemma named a finding as present. Two or more radiologists agreed in 1 case, at least one in 3. As "Mungkin ada" that would be a false alarm 15 times out of 16. The classifier's suspicions, which are right far more often, do become "Mungkin ada".
+
+### What MedGemma sees itself (30 December 2026)
+
+- **The owner's example:** a public X-ray of the CDC with early pneumonia of the left lower lobe ([PHIL #5800](https://wwwn.cdc.gov/PHIL/Details.aspx?pid=5800)). No box, a hint at fibrosis, and the answer to "Apakah ada pneumonia?" was that no AI finding shows pneumonia. MedGemma had been told to name only what is in the list of findings, and the list was empty.
+- **Now it looks for itself** when a question is about something the boxes do not know (`LOOK` in `cxr/vlm/prompt.py`), and it describes every photo in four parts (`DESCRIBE`). Both are shown as an impression to be confirmed. The boxes and hints are given to it as "bisa keliru".
+- What it says is still left out when it denies a box or a hint, puts a finding on the wrong side of its box, or rules out a pneumothorax.
+- When the description names a finding, a question about that finding is answered with "Mungkin ada", never with "Tidak ditemukan".
+
+Measured with `cxr.vlm.described` on 87 validation pictures: 60 drawn at random, and all 30 on which two radiologists marked a consolidation or an infiltration. Nobody noted pneumonia in this data, so these two stand in for it. "Shadow" means that the text claims an infiltrate, a consolidation, an opacity or a pneumonia:
+
+| Pictures | | Shadow in the description | Shadow in the answer to "Apakah ada pneumonia?" |
+|---|---|---|---|
+| Consolidation or infiltration | 30 | 27 | 28 |
+| Nobody marked anything | 19 | 2 | 1 |
+| Something else marked, but no shadow | 27 | **12** | 6 |
+
+- **It mentions a shadow too readily on photos with other findings.** Of the 23 random pictures on which the description names one, a radiologist had marked one on 9.
+- **What only the description names is mostly wrong:** at least one radiologist had marked it in 7 of 32 cases, two in none. So it never becomes a box, a hint or part of a review.
+- **The wording matters more than anything else.** Asked for "letak dan bentuk kelainan" as well, it described a shadow on 12 of 19 healthy photos instead of 2. Without the results of the other models it did so for "Apakah ada pneumonia?" on 6 of 16 instead of 1 of 16.
+- The instructions were chosen on validation pictures, partly the same ones, so these numbers are a little flattered. No doctor has read the texts.
+- About 8 s for a description and 2 to 4 s for an answer in the app.
 
 ### Questions about a box (30 December 2026)
 
@@ -106,7 +128,7 @@ What the app does with a question (`cxr/question.py` sorts it, then `cxr/decisio
 - **A question about "kelainan" or "normal" is only for the boxes if every word in it is known** (`cxr/question.py`). An unknown word sends it to MedGemma. All 113 wordings published in Indo-CXR-VQA still go to the boxes.
 - **Regions:** "parenkim paru" is every finding except the three of the pleura and the large heart or aorta. "Paru" includes the pleura. Calcification and "other lesion" count as lung. Boxes elsewhere are still named: "Temuan lain pada foto: ...". **A doctor should check these definitions.**
 - Side and height in the question ("kiri atas") choose among the boxes.
-- **An amber warning on a free answer** appears when it claims something about the patient that nothing here can check ("tidak ada patah tulang"), or when the question is about urgency or treatment. Sentences that name a finding without a box or deny one that has a box are left out.
+- **An amber warning on a free answer** appears when it claims something about the patient that nothing here can check ("tidak ada patah tulang"), or when the question is about urgency or treatment.
 - **MedGemma gets a few textbook facts with every free question** (`FACTS` in `cxr/vlm/prompt.py`): what lies in the middle of the chest and under the lungs, which side the liver, stomach and heart apex are on, and that air is black and fluid white. Without them it often said that the lungs are in the middle of the chest. On 12 validation pictures with three such questions, 10 of 36 answers fitted without the facts and 35 of 36 with them. The price: it answers from the textbook, also for a patient whose heart is on the right.
 - **General questions ("Apa saja penyebab ...?", "Apa perbedaan ...?") go without the findings of the photo** and with the request for plain sentences without a list. Before, MedGemma answered "tidak dapat ditentukan dari foto ini" for causes in general, gave a list that was cut off after "3.", or nothing. Its comparison of consolidation and atelectasis was wrong: it said that atelectasis lets more radiation through. Six comparisons that the app suggests now carry a textbook line. Every suggested question was asked once on the drawn picture and read by Claude, not by a doctor.
 - **Its longer explanations can still be medically wrong.** On a drawn test picture it wrote that fluid looks "lebih putih atau lebih gelap", and that a pneumothorax makes a white shadow. No check notices that. Only "putih yang lebih gelap" and the like are left out. Therefore the line "Ini jawaban umum dari AI dan bisa salah" is always there.

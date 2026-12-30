@@ -5,9 +5,10 @@
   import { placeBox } from '../lib/edit';
   import { patientSide, zone, type Box } from '../lib/geometry';
   import { aiFindingOf, numberOf, originOf, removedFrom, type DoctorFinding, type Origin } from '../lib/review';
-  import { isUntrained, ORIGIN_TEXT, placeText, scoreText, worthText } from '../lib/text';
+  import { isUntrained, ORIGIN_TEXT, placeText, scoreText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import ClassPanel from './ClassPanel.svelte';
+  import DescriptionPanel from './DescriptionPanel.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import LabelPicker from './LabelPicker.svelte';
   import Mark from './Mark.svelte';
@@ -100,15 +101,10 @@
   <div class="note" role="status"><Icon name="ai" /><span>AI masih memeriksa kemungkinan temuan lain.</span></div>
   <progress aria-label="AI masih memeriksa foto"></progress>
 {:else if ws.detect === 'done' && ws.ai?.findings.length === 0 && !possible.length}
-  <p class="note"><Icon name="ai" /><span>AI tidak menemukan kelainan. Ini tidak berarti foto normal.</span></p>
+  <p class="note"><Icon name="ai" /><span>Tidak ada temuan yang dapat ditandai dengan kotak. Ini tidak berarti foto normal.</span></p>
 {/if}
 
-{#each possible as hint (hint.label)}
-  <p class="note possible">
-    <Icon name="warn" />
-    <span><b>Mungkin ada {hint.label}</b>, tetapi AI tidak bisa menunjukkan lokasinya. {worthText(hint)} Periksa sendiri fotonya.</span>
-  </p>
-{/each}
+<DescriptionPanel {ws} {possible} {onrestart} />
 
 <section aria-label="Daftar temuan">
   <div class="title">
@@ -268,13 +264,6 @@
     color: var(--text);
   }
   .warning {
-    color: var(--warn);
-  }
-  .possible b {
-    font-weight: 600;
-    color: var(--text);
-  }
-  .possible > :global(svg) {
     color: var(--warn);
   }
   progress {

@@ -24,6 +24,7 @@ from cxr.contracts import (  # noqa: E402
     build_detector_output,
 )
 from cxr.decision import ANY  # noqa: E402
+from cxr.description import PARTS, Description, describe_photo  # noqa: E402
 from cxr.labels import _ALIASES, FINDINGS  # noqa: E402
 from cxr.pointing import Pointed, placed  # noqa: E402
 
@@ -41,7 +42,7 @@ CASES = {
     "region_found": ("Apakah ada kelainan pada parenkim paru?", "Tampak bayangan bulat kecil."),
     "region_not_found": ("Apakah ada kelainan pada parenkim paru kanan bawah?", "Tampak bersih."),
     "general": ("Organ apa yang ada di bagian tengah dada?", "Di tengah dada terdapat jantung."),
-    "not_checked": ("Apakah ada patah tulang rusuk?", "Tulang rusuk tampak utuh."),
+    "look": ("Apakah ada pneumonia?", "Tampak infiltrat di paru kiri, sesuai dengan pneumonia."),
     "advice": ("Obat apa yang cocok untuk pasien ini?", "Itu keputusan dokter."),
     "no_answer": ("Organ apa yang ada di bagian tengah dada?", ""),
 }
@@ -97,6 +98,11 @@ def answered(detector, question, why, classes=None, pointed=()):
     }
 
 
+def description(detector, classes, texts):
+    text = "\n".join(f"{name}: {texts[part]}" for part, name in PARTS.items())
+    return describe_photo(lambda _: text, detector, classes, "uji-1").model_dump(mode="json")
+
+
 def analysis(question, why, pointed=(), *, midline, suspected):
     detector = build_detector_output("sintetis", 2336, 2836, DETECTIONS, midline)
     classes = classification(detector) if suspected else None
@@ -119,8 +125,14 @@ DEMO_ANSWERS = [
     ("Apakah ada pneumotoraks?", ""),
     ("Apakah ada fibrosis paru?", "Corakan paru tampak merata."),
     ("Organ apa yang ada di bagian tengah dada?", "Di bagian tengah dada terdapat jantung."),
-    ("Apakah ada patah tulang rusuk?", "Tulang rusuk tampak utuh."),
+    ("Apakah ada patah tulang rusuk?", "Tidak tampak garis patah pada tulang rusuk."),
 ]
+DEMO_DESCRIPTION = {
+    "lungs": "Kedua paru mengembang simetris. Tampak bayangan bulat di sisi kiri atas.",
+    "pleura": "Sudut kostofrenikus kanan tumpul. Diafragma kiri berbatas tegas.",
+    "heart": "Bayangan jantung lebih dari separuh lebar dada. Trakea berada di garis tengah.",
+    "bones": "Tidak tampak garis patah pada tulang yang terlihat.",
+}
 DEMO_POINTED = ("Jelaskan temuan ini.", {
     "F1": "Batas atasnya melengkung dan menutupi sudut kostofrenikus.",
     "F2": "Bayangan jantung lebih dari separuh lebar dada.",
@@ -147,6 +159,7 @@ def demo():
     return {
         "detector": detector.model_dump(mode="json"),
         "classification": classes.model_dump(mode="json"),
+        "description": description(detector, classes, DEMO_DESCRIPTION),
         "answers": answers,
     }
 
@@ -175,7 +188,7 @@ fixtures = {
     "disclaimer": DISCLAIMER,
     "schemas": {
         m.__name__: m.model_json_schema(mode="serialization")
-        for m in (DetectorOutput, Classification, CheckedAnswer, Pointed)
+        for m in (DetectorOutput, Classification, CheckedAnswer, Pointed, Description)
     },
     "analyses": {
         k: analysis(*c, midline=1190.5 if i % 2 else None, suspected=k in SUSPECTED)
@@ -184,6 +197,9 @@ fixtures = {
     "classification": classification(
         build_detector_output("sintetis", 2336, 2836, DETECTIONS, None)
     ).model_dump(mode="json"),
+    "description": description(
+        build_detector_output("sintetis", 2336, 2836, DETECTIONS, None), None, DEMO_DESCRIPTION
+    ),
     "geometry": geometry_cases(),
 }
 (HERE / "contracts.json").write_text(

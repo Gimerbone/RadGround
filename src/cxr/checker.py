@@ -6,8 +6,10 @@ sentence is dropped when it repeats the verdict, contradicts a box, or names or 
 that the boxes cannot confirm. So the text never says something else than its heading.
 
 Questions that are not about findings MedGemma answers freely (verdict ``general``), and the same
-rule applies to every sentence about this picture. A question can also point to boxes on the screen:
-then the text begins with what these boxes are (``cxr.pointing``).
+rule applies to every sentence about this picture. Only when it is asked for something that the
+boxes do not know, such as pneumonia, may it name what it sees without a box: then its own look is
+the answer, and the note asks the reader to confirm it. A question can also point to boxes on the
+screen: then the text begins with what these boxes are (``cxr.pointing``).
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ DISCLAIMER = "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokte
 
 GENERAL = "Ini jawaban umum dari AI dan bisa salah."
 ABOUT_BOX = "Penjelasan AI bisa salah."
-NOT_CHECKED = "AI belum diuji untuk pertanyaan seperti ini, jadi periksa sendiri fotonya."
+IMPRESSION = "Ini kesan AI dari foto. Mohon dikonfirmasi pada foto dan data klinis pasien."
 UNCONFIRMED = "AI tidak bisa memastikan apakah kotaknya benar, jadi periksa sendiri fotonya."
 ADVICE = "Kegawatan, pengobatan, dan pemeriksaan lanjutan adalah keputusan dokter."
 
@@ -135,8 +137,32 @@ _BLACK_WHITE = re.compile(
     r"|\b(?:gelap|hitam)\s+(?:yang|atau)\s+(?:lebih\s+)?putih\b",
     re.IGNORECASE,
 )
+# What is dense looks white on an X-ray. MedGemma finds the right place and then writes "yang tampak
+# sebagai area yang lebih gelap": the clause goes, the finding stays.
+_DENSE = re.compile(
+    r"\b(?:infiltra\w*|konsolidasi|opasitas|opacity|perselubungan|pneumoni\w*|efusi|massa|nodul)\b",
+    re.IGNORECASE,
+)
+_DARK = re.compile(
+    r"\s*,?\s*(?:\b(?:yang|dan)\s+)?(?:(?:di)?(?:tampak|terlihat|tandai)\s+)?(?:(?:sebagai|dengan)\s+)?"
+    r"(?:adanya\s+)?(?:(?:area|daerah|bagian|bayangan)\s+)?(?:yang\s+)?(?:tampak\s+)?"
+    r"lebih\s+(?:gelap|hitam)\b(?:(?!\s(?:pada|di)\b)[^,.;])*",
+    re.IGNORECASE,
+)
 # The reader does not need to know what the app is made of.
 _INNER_WORDS = re.compile(r"\bdete[kc]tor\b", re.IGNORECASE)
+
+
+def in_plain_words(text: str) -> str:
+    """MedGemma sometimes begins an Indonesian word with the Turkish capital I."""
+    return _INNER_WORDS.sub("AI", text).replace("\u0130", "I")
+
+
+def without_dark(sentence: str) -> str:
+    """Without the clause that calls a dense finding dark."""
+    return _DARK.sub("", sentence) if _DENSE.search(sentence) else sentence
+
+
 # Without them nothing is left of "Temuan ini menunjukkan nodul pada sisi kiri, zona atas".
 _PLACE_WORDS = re.compile(
     r"\b(?:temuan|ini|itu|tersebut|adalah|merupakan|yaitu|ada|terdapat|terletak|berada|tampak"
@@ -162,6 +188,24 @@ def _fits(sentence: str, detector: DetectorOutput, hits: Hits) -> bool:
             contradicted(("kanan", "kiri"), sentence, {f.side for f in of_these})
             or contradicted(("atas", "bawah"), sentence, {f.zone for f in of_these})
         )
+    )
+
+
+def suspicions(classes: Classification | None) -> frozenset[str]:
+    return frozenset(c.label for c in classes.findings if c.possible) if classes else frozenset()
+
+
+def suits(sentence: str, detector: DetectorOutput, suspected: frozenset[str]) -> bool:
+    """May MedGemma say this about what it sees itself? It may name what has no box, but not deny
+    what has one, or what the classifier suspects, and not move it elsewhere."""
+    seen = {f.label for f in detector.findings} | suspected
+    if denied_findings(sentence) & (seen | {"Pneumothorax"}):  # nothing here can rule that out
+        return False
+    claimed = claimed_findings(sentence)
+    of_these = [f for f in detector.findings if f.label in claimed]
+    return not of_these or not (
+        contradicted(("kanan", "kiri"), sentence, {f.side for f in of_these})
+        or contradicted(("atas", "bawah"), sentence, {f.zone for f in of_these})
     )
 
 
@@ -210,6 +254,7 @@ def _general(
     hits: Hits,
     max_tries: int,
     about: Sequence[Finding] = (),
+    suspected: frozenset[str] = frozenset(),
 ) -> CheckedAnswer:
     """In an answer about medicine in general only what it says about this picture is compared:
     "efusi dapat disebabkan oleh pneumonia" claims nothing."""
@@ -227,21 +272,24 @@ def _general(
             of_books = question.general_knowledge and not (
                 _THIS_PICTURE.search(sentence) or (about and _THIS_BOX.search(sentence))
             )
-            suits = _fits(sentence, known, hits) and (not about or _suits_box(sentence, about))
+            if question.doubt == "look" and not about:
+                sentence = without_dark(sentence)
+                right = suits(sentence, known, suspected) and not sentence.endswith("?")
+            else:
+                right = _fits(sentence, known, hits) and (not about or _suits_box(sentence, about))
             if _LIST.search(sentence) or _BLACK_WHITE.search(sentence):
                 continue
             if about and _drifts(sentence, subject, others):
                 continue
-            if sentence and (of_books or suits):
+            if sentence and (of_books or right):
                 said.append(sentence)
         if said:
             break
-    # MedGemma sometimes begins an Indonesian word with the Turkish capital I.
-    text = _INNER_WORDS.sub("AI", " ".join(dict.fromkeys(said))).replace("\u0130", "I")
+    text = in_plain_words(" ".join(dict.fromkeys(said)))
     if question.doubt == "advice" or _URGENT.search(text):
         note, warn = ADVICE, True
-    elif said and question.doubt == "not_checked" and not _DECLINES.search(said[0]):
-        note, warn = NOT_CHECKED, True
+    elif said and question.doubt == "look" and not _DECLINES.search(said[0]):
+        note, warn = IMPRESSION, True
     else:
         note, warn = (ABOUT_BOX if about else GENERAL) if said else "", False
     if about:
@@ -250,6 +298,18 @@ def _general(
     elif not said:
         return CheckedAnswer(verdict=None, text="", note="", warn=False, boxes=[])
     return CheckedAnswer(verdict="general", text=text, note=note, warn=warn, boxes=list(about))
+
+
+def _named_by(seen: Sequence[str], decision: Decision, question: Question) -> list[str]:
+    """The sentences of the description that name what is asked for, at the place asked for."""
+    return [
+        s
+        for s in seen
+        if (claimed := claimed_findings(s))
+        and (not decision.asked or claimed & decision.asked)
+        and not (question.side and contradicted(("kanan", "kiri"), s, {question.side}))
+        and not (question.height and contradicted(("atas", "bawah"), s, {question.height}))
+    ]
 
 
 def _decided(decision: Decision, more: list[str]) -> CheckedAnswer:
@@ -271,6 +331,7 @@ def respond(
     classes: Classification | None = None,
     max_tries: int = 2,
     about: Sequence[Finding] = (),
+    seen: Sequence[str] = (),
 ) -> CheckedAnswer:
     """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason, with
     ``None`` it answers freely. ``about``: the boxes that the question points to.
@@ -278,6 +339,9 @@ def respond(
     Without a valid reason the verdict still stands. When there is neither a box nor a "no",
     MedGemma is not asked: its reason would sound like an answer. Nor does it hear about what only
     the classifier suspects, because it should describe what is in the boxes.
+
+    ``seen``: the sentences of the description on the screen (``cxr.description``). When they name
+    what is asked for, the answer must not say that nothing was found.
     """
     decision = None if about else decide(question, detector, hits, classes)
     if decision is None:
@@ -288,7 +352,21 @@ def respond(
             return CheckedAnswer(
                 verdict="general", text=" ".join(says), note=note, warn=True, boxes=list(about)
             )
-        return _general(lambda n: generate(n, None), detector, asked, hits, max_tries, about)
+        return _general(
+            lambda n: generate(n, None),
+            detector,
+            asked,
+            hits,
+            max_tries,
+            about,
+            suspicions(classes),
+        )
+    if not decision.boxes and (named := _named_by(seen, decision, read(question))):
+        says = decision.says if decision.hints else []
+        note = decision.note if decision.hints else IMPRESSION
+        return CheckedAnswer(
+            verdict="possible", text=" ".join([*says, *named]), note=note, warn=True, boxes=[]
+        )
     if decision.verdict in ("possible", "cannot_judge"):
         return _decided(decision, [])
     told = decide(question, detector, hits).answer

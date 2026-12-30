@@ -88,6 +88,19 @@ export const ClassificationSchema = v.pipe(
   v.check(({ findings }) => findings.every((f) => f.right <= f.hints && (!f.possible || f.score > f.limit)), 'the numbers contradict each other'),
 );
 
+/** In the order in which they are shown. */
+export const PARTS = ['lungs', 'pleura', 'heart', 'bones'] as const;
+
+/** Contract E: what the photo looks like, in words. A part that nothing fits to is left out. */
+export const DescriptionSchema = v.strictObject({
+  image_id: v.string(),
+  vlm: v.pipe(v.string(), v.minLength(1)),
+  parts: v.pipe(
+    v.array(v.strictObject({ part: v.picklist(PARTS), text: v.pipe(v.string(), v.trim(), v.minLength(1)) })),
+    v.check((parts) => parts.every((p, i) => i === 0 || PARTS.indexOf(parts[i - 1]!.part) < PARTS.indexOf(p.part)), 'a part twice or out of order'),
+  ),
+});
+
 /**
  * Contract C: one verdict and one text. Which model said what stays in the service.
  * `text` and `note` are one paragraph; the note says what the answer is worth.
@@ -252,6 +265,7 @@ export const ERROR_CODES = [
   'invalid',
   'no_model',
   'no_room',
+  'interrupted',
 ] as const;
 
 /** Extra fields are allowed: a conflict also carries `current`, checked on its own. */
@@ -263,6 +277,7 @@ export type DetectorOutput = v.InferOutput<typeof DetectorOutputSchema>;
 export type ClassScore = v.InferOutput<typeof ClassScoreSchema>;
 export type Classification = v.InferOutput<typeof ClassificationSchema>;
 export type Pointed = v.InferOutput<typeof PointedSchema>;
+export type Description = v.InferOutput<typeof DescriptionSchema>;
 export type CheckedAnswer = v.InferOutput<typeof CheckedAnswerSchema>;
 export type Analysis = v.InferOutput<typeof AnalysisSchema>;
 export type Health = v.InferOutput<typeof HealthSchema>;

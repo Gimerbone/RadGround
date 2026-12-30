@@ -4,7 +4,7 @@
  */
 import { Batch, faultOfFile, type Fault } from './batch.svelte';
 import { ServiceError, type CxrClient, type ServiceClient } from './client';
-import { MOST_POINTED, type Analysis, type Classification, type DetectorOutput, type Health, type Label, type Pointed, type Review, type Study } from './contracts';
+import { MOST_POINTED, type Analysis, type Classification, type Description, type DetectorOutput, type Health, type Label, type Pointed, type Review, type Study } from './contracts';
 import { createDemoClient, drawDemoPicture } from './demo';
 import { StartError, type Desktop } from './desktop';
 import type { Disk } from './disk';
@@ -55,6 +55,9 @@ export type DetectState = 'idle' | 'running' | 'no_model' | 'done' | 'offered' |
 
 export type ClassifyState = 'idle' | 'running' | 'no_model' | 'done' | 'failed';
 
+/** no_room: other programs use the graphics card, so nothing is wrong and the doctor may ask for it. */
+export type DescribeState = 'idle' | 'waiting' | 'running' | 'no_room' | 'done' | 'failed';
+
 export interface Saved {
   revision: number;
   at: string;
@@ -104,6 +107,11 @@ export class Workspace {
   classify = $state<ClassifyState>('idle');
   classifyProblem = $state.raw<Problem | null>(null);
 
+  /** The photo in words. Like the second opinion it never enters the review by itself. */
+  description = $state.raw<Description | null>(null);
+  describe = $state<DescribeState>('idle');
+  describeProblem = $state.raw<Problem | null>(null);
+
   history = $state.raw(startHistory(EMPTY));
   selected = $state<string | null>(null);
   hovered = $state<string | null>(null);
@@ -130,6 +138,9 @@ export class Workspace {
   asking = $state(false);
   askProblem = $state.raw<Problem | null>(null);
 
+  /** The doctor may fold the description away, and it stays so for the next photos. */
+  descriptionOpen = $state(true);
+
   readonly shelf: Shelf;
   readonly priorities = new PriorityBook(() => this.#readyClient);
   readonly batch = new Batch({
@@ -140,11 +151,12 @@ export class Workspace {
 
   /** Loading the models early once ended the service. Then they load when they are needed. */
   #loadLate = false;
+  #preparing: Promise<void> = Promise.resolve();
   #baseline = $state.raw<Edits>(EMPTY);
   #midline = $state.raw<number | null>(null);
   #serviceClient: ServiceClient | null = null;
   #demoClient: CxrClient | null = null;
-  #jobs = { open: new AbortController(), detect: new AbortController(), classify: new AbortController(), ask: new AbortController() };
+  #jobs = { open: new AbortController(), detect: new AbortController(), classify: new AbortController(), describe: new AbortController(), ask: new AbortController() };
   #desktop: Desktop;
   #makeClient: typeof createHttpClient;
 
@@ -176,7 +188,7 @@ export class Workspace {
     this.#serviceClient = client;
     if (!this.demo) this.models = models;
     this.service = { kind: 'ready' };
-    void this.#prepare(client);
+    this.#preparing = this.#prepare(client);
     this.batch.serviceReady();
     if (this.batch.active && this.priorities.state !== 'ready') void this.priorities.load();
     const file = this.queued;
@@ -329,6 +341,7 @@ export class Workspace {
   close(): void {
     this.#restartJob('detect');
     this.#restartJob('classify');
+    this.#restartJob('describe');
     this.#restartJob('ask');
     if (this.current) URL.revokeObjectURL(this.current.url);
     this.current = null;
@@ -340,6 +353,9 @@ export class Workspace {
     this.classes = null;
     this.classify = 'idle';
     this.classifyProblem = null;
+    this.description = null;
+    this.describe = 'idle';
+    this.describeProblem = null;
     this.saved = null;
     this.saveProblem = null;
     this.conflict = null;
@@ -371,18 +387,19 @@ export class Workspace {
     this.saved = { revision, at: saved_at, status, reviewer };
   }
 
-  #restartJob(name: 'open' | 'detect' | 'classify' | 'ask'): AbortController {
+  #restartJob(name: 'open' | 'detect' | 'classify' | 'describe' | 'ask'): AbortController {
     this.#jobs[name].abort();
     return (this.#jobs[name] = new AbortController());
   }
 
   // ---- automatic findings ----
 
-  /** The boxes first: they are what the doctor works with, and the second opinion needs them. */
+  /** The boxes first: they are what the doctor works with, and the other two need them. */
   async #runAi(): Promise<void> {
     const { current } = this;
     await this.#runDetector();
     if (this.current === current && (this.ai || this.offer)) await this.#runClassifier();
+    if (this.current === current && (this.ai || this.offer)) await this.#runDescriber();
   }
 
   async #runClassifier(): Promise<void> {
@@ -411,6 +428,39 @@ export class Workspace {
   }
 
   retryClassifier = (): Promise<void> => this.#runClassifier();
+
+  /** Takes some seconds, so everything else comes first, also a question that is asked meanwhile. */
+  async #runDescriber(asked = false, tries = 3): Promise<void> {
+    const { current } = this;
+    const client = this.#client;
+    if (!current || !client || !this.canAsk || this.description || this.describe === 'waiting' || this.describe === 'running') return;
+    const { signal } = this.#restartJob('describe');
+    this.describe = 'waiting';
+    this.describeProblem = null;
+    if (!this.demo) await this.#preparing;
+    if (signal.aborted) return;
+    if (!this.demo && !asked && this.warm !== 'ready') {
+      this.describe = 'no_room';
+      return;
+    }
+    this.describe = 'running';
+    try {
+      const description = await this.batch.urgent(() => client.describe(current.file, signal));
+      if (signal.aborted) return;
+      this.description = description;
+      this.describe = 'done';
+      if (!this.demo) this.warm = 'ready';
+    } catch (error) {
+      if (signal.aborted) return;
+      const kind = error instanceof ServiceError ? error.kind : null;
+      this.describe = kind === 'interrupted' ? 'idle' : kind === 'no_room' ? 'no_room' : 'failed';
+      if (this.describe !== 'idle') this.describeProblem = problemOf(error);
+      else if (!this.asking && tries > 1) await this.#runDescriber(asked, tries - 1);
+    }
+  }
+
+  /** The doctor wants it now, even when another program must make room first. */
+  describeNow = (): Promise<void> => this.#runDescriber(true);
 
   async #runDetector(): Promise<void> {
     const { current } = this;
@@ -698,10 +748,17 @@ export class Workspace {
     } finally {
       if (!signal.aborted) this.asking = false;
     }
+    if (!signal.aborted) this.#describeAgain();
+  }
+
+  /** A question interrupts the description, which then starts anew. */
+  #describeAgain(): void {
+    if (this.describe === 'idle' && (this.ai || this.offer)) void this.#runDescriber();
   }
 
   stopAsking = (): void => {
     this.#restartJob('ask');
     this.asking = false;
+    this.#describeAgain();
   };
 }

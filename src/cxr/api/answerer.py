@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,14 +19,21 @@ class NoRoom(Exception):
     """Other programs use too much of the graphics card. On the processor it would take minutes."""
 
 
+class Interrupted(Exception):
+    """Something more urgent needs the graphics card."""
+
+
 @dataclass(frozen=True)
 class Answerer:
     version: str
     # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid. The
-    # last argument is what the boxes decided: then the text is contract B with a reason. With
-    # None the model answers freely, in plain sentences, and perhaps ``about`` some boxes.
+    # fifth argument is what the boxes decided: then the text is contract B with a reason. With
+    # None the model answers freely, in plain sentences, and perhaps ``about`` some boxes. The last
+    # argument is what the classifier suspects.
     generate: Callable[..., str]
     prepare: Callable[[], None] = lambda: None  # load it before the first question comes
+    # The text of one attempt to describe the photo. The last argument says when to give up.
+    describe: Callable[..., str] | None = None
 
 
 def graphics_card() -> str:
@@ -77,12 +84,28 @@ def load_answerer(folder: Path) -> Answerer | None:
         attempt: int,
         decided: VlmAnswer | None = None,
         about: Sequence[Finding] = (),
+        suspected: Collection[str] = (),
     ) -> str:
         with _full_means_no_room():
             from cxr.vlm.infer import answer, talk
 
             if decided is None:
-                return talk(ready(), study.pixels, question, found, attempt, about)
+                return talk(ready(), study.pixels, question, found, attempt, about, suspected)
             return answer(ready(), study.pixels, question, found, attempt, decided)
 
-    return Answerer(release["version"], generate, prepare)
+    def describe(
+        study: Study,
+        found: DetectorOutput,
+        suspected: Collection[str],
+        attempt: int,
+        give_up: Callable[[], bool],
+    ) -> str:
+        with _full_means_no_room():
+            from cxr.vlm.infer import describe
+
+            text = describe(ready(), study.pixels, found, suspected, attempt, give_up)
+        if give_up():
+            raise Interrupted
+        return text
+
+    return Answerer(release["version"], generate, prepare, describe)

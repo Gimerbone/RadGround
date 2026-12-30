@@ -2,9 +2,11 @@ import * as v from 'valibot';
 import {
   AnalysisSchema,
   ClassificationSchema,
+  DescriptionSchema,
   DetectorOutputSchema,
   type Analysis,
   type Classification,
+  type Description,
   type DetectorOutput,
   type ERROR_CODES,
   type Health,
@@ -25,6 +27,8 @@ export interface CxrClient {
   detect(file: Blob, study: Study, signal?: AbortSignal): Promise<DetectorOutput>;
   /** The second opinion on the whole picture. */
   classify(file: Blob, signal?: AbortSignal): Promise<Classification>;
+  /** The photo in words. Gives way to any other request: then it fails with `interrupted`. */
+  describe(file: Blob, signal?: AbortSignal): Promise<Description>;
   /** `about`: the boxes that the question points to. */
   analyze(file: Blob, question: string, about: Pointed[], study: Study, signal?: AbortSignal): Promise<Analysis>;
   saveReview(study: Study, input: ReviewInput, signal?: AbortSignal): Promise<Review>;
@@ -55,6 +59,7 @@ const MESSAGES: Record<ErrorKind, string> = {
   invalid: 'Layanan menolak permintaan ini.',
   no_model: 'Fitur ini belum tersedia di komputer ini.',
   no_room: 'Memori kartu grafis tidak cukup untuk menjawab. Tutup aplikasi lain yang memakainya, lalu coba lagi.',
+  interrupted: 'Dihentikan karena ada permintaan lain.',
 };
 
 export class ServiceError extends Error {
@@ -95,6 +100,8 @@ export function checkDetector(body: unknown, study: Study): DetectorOutput {
 }
 
 export const checkClasses = (body: unknown): Classification => parse(ClassificationSchema, body, '/classify');
+
+export const checkDescription = (body: unknown): Description => parse(DescriptionSchema, body, '/describe');
 
 export function checkAnalysis(body: unknown, study: Study): Analysis {
   const analysis = parse(AnalysisSchema, body, '/analyze');

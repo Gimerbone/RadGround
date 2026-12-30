@@ -355,10 +355,10 @@ export const flows = {
   async 'the second opinion'({ open, file, check, shot }) {
     const { page, stop } = await open({ E2E_MODELS: '1' }, { width: 1920, height: 1000 });
     await load(page, file('rahasia_uji.dcm'));
-    await page.waitForSelector('.note.possible');
+    await page.waitForSelector('div.possible');
     check('the boxes are untouched', (await page.locator('.row').count()) === 3 && !(await status(page)).includes('belum disimpan'));
-    const said = await page.locator('.note.possible').innerText();
-    check('said above the list, with what it is worth', said.includes('Mungkin ada Atelectasis') && said.includes('32 dari 100'), said);
+    const said = await page.locator('div.possible').innerText();
+    check('said above the list, with what it is worth', said.includes('Kemungkinan Atelectasis') && said.includes('32 dari 100'), said);
     await shot(page, '19-classes');
     const chances = page.locator('details', { hasText: 'Peluang jenis temuan lain' });
     check('the numbers are out of the way', !(await chances.locator('li').first().isVisible()));
@@ -372,6 +372,35 @@ export const flows = {
     await page.waitForSelector('.answer');
     check('"Mungkin ada"', (await page.innerText('.answer .status')).trim() === 'Mungkin ada' && (await page.locator('.status.warn').count()) === 1);
     await shot(page, '19-classes-answer');
+    await stop();
+  },
+
+  async 'the photo in words'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' }, { width: 1920, height: 1000 });
+    await load(page, file('rahasia_uji.dcm'));
+    const section = page.getByRole('region', { name: 'Deskripsi foto' });
+    await section.getByText('AI sedang membaca foto').waitFor();
+    check('the boxes do not wait for it', (await page.locator('.row').count()) === 3);
+    await shot(page, '23-describing');
+    // A question comes first: the description stops, and starts again after the answer.
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    await page.getByLabel('Pertanyaan tentang foto ini').fill('Apakah ada pneumonia?');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.answer');
+    const answer = await page.innerText('.answer');
+    check('its own look is the answer, to be confirmed', answer.includes('terdapat jantung') && answer.includes('Mohon dikonfirmasi pada foto dan data klinis') && !answer.includes('belum diuji'), answer);
+    await page.getByRole('tab', { name: 'Temuan' }).click();
+    await section.locator('dd').first().waitFor();
+    const said = await section.innerText();
+    check('all four parts', (await section.locator('dt').allInnerTexts()).join('') === 'Paru:Pleura dan diafragma:Jantung dan mediastinum:Tulang dan jaringan lunak:', said);
+    check('it names the box, and does not deny it', said.includes('Tampak Pleural effusion (sisi kanan, zona bawah)') && !said.includes('Tidak ada efusi'), said);
+    check('and it has to be confirmed', said.includes('Mohon dikonfirmasi pada foto'), said);
+    check('nothing sticks out', await section.evaluate((e) => e.scrollWidth <= e.clientWidth));
+    check('it is no change of the review', !(await status(page)).includes('belum disimpan'));
+    await shot(page, '23-described');
+    await section.locator('summary').click();
+    check('folded away, the suspicion stays', !(await section.locator('dd').first().isVisible()) && (await section.locator('div.possible').isVisible()));
+    await shot(page, '23-folded');
     await stop();
   },
 
@@ -406,7 +435,7 @@ export const flows = {
   async 'suggested questions'({ open, file, check, shot }) {
     const { page, stop } = await open({ E2E_MODELS: '1' });
     await load(page, file('rahasia_uji.dcm'));
-    await page.waitForSelector('.note.possible');
+    await page.waitForSelector('div.possible');
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     const labels = page.getByRole('list', { name: 'Saran pertanyaan' }).getByRole('button');
     const texts = async () => (await labels.allInnerTexts()).map((text) => text.trim());
@@ -496,7 +525,7 @@ export const flows = {
     check('boxes, classification and MedGemma are loaded', ready.detector && ready.classifier && ready.vlm, JSON.stringify(ready));
     let from = Date.now();
     await load(page, file('rahasia_uji.dcm'));
-    await page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan kelainan|Mungkin ada/ }).waitFor({ timeout: 90000 });
+    await page.locator('.panel', { hasText: /Skor AI|Tidak ada temuan yang dapat ditandai|Kemungkinan/ }).waitFor({ timeout: 90000 });
     console.log('       boxes after', since(from), 's, the first time');
     await page.locator('details', { hasText: 'Peluang jenis temuan lain' }).waitFor({ timeout: 90000 });
     console.log('       with the classification after', since(from), 's');
@@ -521,12 +550,15 @@ export const flows = {
       await what();
       return ((Date.now() - start) / 1000).toFixed(1);
     };
-    const found = page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan kelainan|Mungkin ada/ });
+    const found = page.locator('.panel', { hasText: /Skor AI|Tidak ada temuan yang dapat ditandai|Kemungkinan/ });
     await load(page, file('rahasia_uji.dcm'));
     console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, the first time');
     const classes = page.locator('details', { hasText: 'Peluang jenis temuan lain' });
     console.log('       classification', await seconds(() => classes.waitFor({ timeout: 90000 })), 's later, the first time');
     check('the other kinds', (await classes.locator('li').count()) >= 5);
+    const words = page.getByRole('region', { name: 'Deskripsi foto' }).locator('dd');
+    console.log('       description', await seconds(() => words.first().waitFor({ timeout: 90000 })), 's later, the first time');
+    check('the photo in words', (await words.count()) >= 2, (await words.allInnerTexts()).join(' | '));
     await shot(page, '70-real-findings');
     const warned = await page.getByText('AI belum dilatih').count();
 
@@ -583,6 +615,30 @@ export const flows = {
     await stop();
   },
 
+  /** A real X-ray that everybody may use: PHIL #5800, CDC/ Dr. Thomas Hooten, early pneumonia of the
+   * left lower lobe. The README shows these screens. */
+  async 'the real models on a photo of the CDC'({ open, repo, check, shot }) {
+    const { page, stop } = await open({ CXR_HOME: repo });
+    await load(page, `${repo}/docs/images/phil-5800.jpg`);
+    const words = page.getByRole('region', { name: 'Deskripsi foto' }).locator('dd');
+    await words.first().waitFor({ timeout: 120000 });
+    const lungs = await words.first().innerText();
+    check('the description names the shadow on the left', /infiltrat|konsolidasi|opasitas/i.test(lungs) && /kiri/.test(lungs) && !/kanan/.test(lungs), lungs);
+    await shot(page, '80-cdc-description');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    for (const [number, question] of ['Apakah ada pneumonia?', 'Penyakit apa yang diderita pasien ini?'].entries()) {
+      await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
+      await page.keyboard.press('Enter');
+      const answer = page.locator('.answer', { hasText: question });
+      await answer.waitFor({ timeout: 90000 });
+      const text = await answer.innerText();
+      check(question, /pneumonia[.,]/i.test(text) && /kiri/.test(text) && text.includes('Mohon dikonfirmasi pada foto'), text);
+      check('without the old warning', !text.includes('belum diuji'), text);
+      await shot(page, `8${number + 1}-cdc-answer`);
+    }
+    await stop();
+  },
+
   async 'demo'({ open, file, check, shot }) {
     const { page, stop } = await open();
     await page.getByRole('button', { name: 'Pengaturan' }).click();
@@ -590,17 +646,18 @@ export const flows = {
     await page.getByRole('button', { name: 'Buka demo' }).click();
     await page.waitForSelector('.row');
     check('labelled', (await page.innerText('header')).includes('Demo: gambar dan temuan buatan'));
-    await page.locator('.note.possible', { hasText: 'Mungkin ada Atelectasis' }).waitFor();
+    await page.locator('div.possible', { hasText: 'Kemungkinan Atelectasis' }).waitFor();
+    await page.getByRole('region', { name: 'Deskripsi foto' }).locator('dd').first().waitFor();
     await shot(page, '17-demo');
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     const answers = [
       ['Apakah ada efusi pleura?', 'Ditemukan'],
       ['Apakah ada pembesaran jantung?', 'Ditemukan'],
-      ['Apakah ada atelektasis?', 'Mungkin ada', 'tidak bisa menunjukkan lokasinya'],
-      ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Periksa sendiri fotonya'],
+      ['Apakah ada atelektasis?', 'Mungkin ada', 'lokasinya belum dapat ditunjukkan'],
+      ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Mohon dikonfirmasi pada foto'],
       ['Apakah ada fibrosis paru?', 'Tidak ditemukan'],
       ['Organ apa yang ada di bagian tengah dada?', 'Jawaban AI'],
-      ['Apakah ada patah tulang rusuk?', 'Jawaban AI', 'periksa sendiri fotonya'],
+      ['Apakah ada patah tulang rusuk?', 'Jawaban AI', 'Mohon dikonfirmasi pada foto dan data klinis'],
     ];
     for (const [number, [question, heading, warning]] of answers.entries()) {
       await page.locator('.suggestions').getByRole('button', { name: question }).click();

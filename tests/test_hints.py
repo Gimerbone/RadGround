@@ -50,12 +50,12 @@ def test_a_hint_makes_a_no_into_a_maybe():
     with_hint = decide(question, EMPTY, HITS, classes(Pneumothorax=0.3))
     assert with_hint.verdict == "possible" and with_hint.answer.temuan_id == []
     assert with_hint.says == [
-        "Mungkin ada Pneumothorax, tetapi AI tidak bisa menunjukkan lokasinya."
+        "Ada kemungkinan Pneumothorax, tetapi lokasinya belum dapat ditunjukkan."
     ]
     # How often boxes find it no longer matters.
     assert with_hint.note == (
-        "Saat diuji, dugaan seperti ini benar pada sekitar 24 dari 100 foto. "
-        "Periksa sendiri fotonya."
+        "Saat diuji, dugaan serupa benar pada sekitar 24 dari 100 foto. "
+        "Mohon dikonfirmasi pada foto."
     )
     # Without one everything stays as it was, also for what the boxes hardly ever find.
     assert decide(question, EMPTY, HITS, classes()) == decide(question, EMPTY, HITS)
@@ -65,21 +65,21 @@ def test_only_what_was_asked_for():
     d = decide("Apakah ada efusi pleura?", EMPTY, HITS, classes(Pneumothorax=0.3))
     assert d.answer.status == "tidak_ada" and d.hints == []
     d = decide("Apakah ada pneumotoraks atau atelektasis?", EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert "Mungkin ada Pneumothorax," in d.answer.jawaban
+    assert "Ada kemungkinan Pneumothorax," in d.answer.jawaban
     assert "belum bisa menilai ada tidaknya Atelectasis." in d.answer.jawaban
 
 
 def test_a_box_stays_a_yes_and_the_hint_comes_on_top():
     d = decide(OPEN, DET, HITS, classes(DET, Pneumothorax=0.3))
     assert d.answer.status == "ada" and d.answer.temuan_id == ["F1"]
-    assert "Mungkin juga ada Pneumothorax, " in d.answer.jawaban
+    assert "Ada kemungkinan Pneumothorax juga, " in d.answer.jawaban
     d = decide("Apakah foto ini normal?", EMPTY, HITS, classes(Pneumothorax=0.3))
     assert d.verdict == "possible" and "tidak menemukan" not in d.answer.jawaban
 
 
 def test_a_hint_knows_no_side():
     d = decide("Apakah ada pneumotoraks di kiri?", EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert "tidak bisa menunjukkan lokasinya" in d.answer.jawaban and "kiri" not in d.answer.jawaban
+    assert "belum dapat ditunjukkan" in d.answer.jawaban and "kiri" not in d.answer.jawaban
     # The box is on the other side, so the classifier has nothing to add.
     d = decide("Apakah ada efusi pleura di kiri?", DET, HITS, classes(DET, Pleural_effusion=0.9))
     assert d.answer.status == "tidak_ada" and d.hints == []

@@ -24,6 +24,15 @@ More in `docs/`, all with made-up pictures.
 - **Dropped files** come without a path, so they are in the recent list only until the app closes.
 - At most 20,000 files of a folder are looked at, and the screen says when that was not all.
 
+## The photo in words
+
+"Deskripsi foto" stands above the findings: lungs, pleura and diaphragm, heart and mediastinum, bones and soft tissue. The AI writes it
+as soon as the boxes are there, stops when the doctor asks something, and goes on afterwards.
+
+- **It is an impression, not a finding.** It may name what no box shows, says that it can be wrong, and is not part of a review.
+- It never denies a box, and no answer denies what it says.
+- One click on the title folds it away, also for the next pictures.
+
 ## Many patients
 
 ![The list](docs/7-list.png)
@@ -72,6 +81,7 @@ npm run build
 npm run e2e           # drives the built page in Edge
 npm run e2e -- app    # drives the built desktop app; opens windows
 node e2e/run.mjs app 'the real models'   # the same with the stored models; needs the graphics card
+node e2e/run.mjs app 'the real models on a photo of the CDC'   # makes the pictures for the README
 ```
 
 `npm run e2e -- app` also answers the real Windows dialogs (`e2e/dialog.ps1`). `npm run e2e` runs the real service with a test folder for its reviews and pictures it draws itself. Some
