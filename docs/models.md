@@ -87,6 +87,16 @@ What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
 - These numbers are stored with each version (`hits`). They come from 5,174 pictures (`cxr.detector.other_half`): each half looked at the pictures that only the other half trained on. The 609 validation pictures have few of the rare findings and look better for some (ILD 43%, thickening 22%), partly by chance, partly because epoch and threshold were chosen on them, and partly because there both halves work together. The app tells the doctor the lower numbers.
 - When a box is shown, the finding is there in most cases: effusion 33 of 35 pictures, fibrosis 37 of 45, heart 157 of 184, aorta 200 of 239. Pictures where only one radiologist saw it are left out, so this is a little flattered.
 - MedGemma's reason is flagged when it denies the finding, names another side or height, or names a finding without a box.
+- **The finished rule on all 3,256 yes/no questions** (`cxr.detector.answers`, half of them about something that is there):
+
+| The app says | Questions | Right |
+|---|---|---|
+| Ditemukan | 1,092 | 92% |
+| Tidak ditemukan | 1,554 | 78% |
+| Tidak bisa dinilai | 610 | In 282 of them the finding was there |
+
+  Balanced accuracy 0.84 on the questions it answers. Without "tidak bisa dinilai" there would be 626 wrong "tidak ditemukan", now there are 344. The threshold was chosen on these pictures, so this is a little flattered. In daily use findings are rarer than here: "tidak ditemukan" would be right more often and "ditemukan" less often.
+- The whole chain with MedGemma's reasons, 60 questions (`cxr.vlm.evaluate --boxes app`): 41 right, 12 wrong, 7 "tidak bisa dinilai". MedGemma gave a usable reason every time, 5 times only on the second try. One reason was flagged. 5.2 s per question.
 - **MedGemma's own opinion is not used as a warning.** When there was a box it never disagreed. Without a box it said "ada" in 140 of 261 cases, and the boxes were wrong in 36% of those against 17% of the others. That is a little information for a warning on more than half of the answers.
 
 ## On the laptop (RTX 3050, 6 GB)

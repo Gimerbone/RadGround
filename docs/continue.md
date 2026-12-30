@@ -25,6 +25,6 @@ Last update: 30 December 2026.
 ## Next steps
 
 1. Further training of RT-DETRv2, if the owner wants it: start from `data/detector/rtdetr-fold0/best.pt` and `rtdetr-fold1/best.pt`, show pictures with rare findings more often (not written yet), and keep the choices on `vqa_val`. Atelectasis (46 training pictures) and pneumothorax (42) may stay out of reach without more data.
-2. Afterwards `cxr.detector.compare`, `cxr.detector.other_half` (12 minutes per half), `cxr.detector.release rtdetr-fold0 rtdetr-fold1` and `cxr.vlm.evaluate --boxes app`, to compare with the tables in `comparison.md` and `models.md`.
+2. Afterwards `cxr.detector.compare`, `cxr.detector.other_half` (12 minutes per half), `cxr.detector.release rtdetr-fold0 rtdetr-fold1` `cxr.detector.answers rtdetr-fold0 rtdetr-fold1` and `cxr.vlm.evaluate --boxes app`, to compare with the tables in `comparison.md` and `models.md`.
 3. "Cari di foto" in the app, only for the 14 trained findings.
 4. MedGemma: measure every new version with `cxr.vlm.evaluate`.
