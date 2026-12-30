@@ -106,19 +106,21 @@ classifier both exist: it looks for the boxes first if `/detect` was not called.
 
 ## POST /analyze
 
-`image` and `question` (1 to 500 characters) -> contracts A, B and C together:
-`{"detector": DetectorOutput, "vlm": VlmAnswer | null, "checked": CheckedAnswer}`. 503 `no_model` until both models exist.
-Numbers are not rounded: the app recomputes `side` and `zone` from the box.
+`image` and `question` (1 to 500 characters) -> `{"detector": DetectorOutput, "checked": CheckedAnswer}`. 503 `no_model` until
+both models exist. Numbers are not rounded: the app recomputes `side` and `zone` from the box.
 
-- **`checked.decided_by` is `boxes` for questions about the 14 findings.** `status` and `jawaban` then come from the boxes
-  (`cxr/decision.py`) and only `alasan` from MedGemma; `vlm` repeats this answer. No box means `tidak_ada`, or `tidak_yakin`
-  with `cannot_judge` for findings that the box model shows on fewer than 1 in 5 of the pictures that have them.
+- **Questions about the 14 findings, also in one region: `checked.decided_by` is `boxes` and `checked.answer` is filled.** Its
+  `status` and `jawaban` come from the boxes (`cxr/decision.py`) and only `alasan` from MedGemma. No box means `tidak_ada`, or
+  `tidak_yakin` with `cannot_judge` for findings that the box model shows on fewer than 1 in 5 of the pictures that have them.
 - **Without a box, but `possible` in `/classify`:** `tidak_yakin` with the reason `possible`, which the app shows as "Mungkin ada".
   `checked.hints` holds what the classifier said, also when the question has boxes of other findings. `alasan` stays empty.
-- `checked.hit_rates` says what a missing box is worth: `{"label": "Pulmonary fibrosis", "found": 288, "images": 826}`, `label`
-  `null` for a question about any finding. Empty when everything asked about was found.
-- It is `model` for every other question. MedGemma then answers alone, always with a flag (`not_checked` if nothing
-  worse). `vlm` is its own answer, or `null` when it gave no valid one twice; `checked.state` is then `"error"`.
+- `checked.hit_rates` says what a missing box is worth: `{"label": "Pulmonary fibrosis", "region": null, "found": 288, "images": 826}`.
+  `label` is `null` for a question about any finding, and `region` then names the region, if there was one (`"parenkim paru"`, `"paru"`,
+  `"pleura"`, `"mediastinum"`). Empty when everything asked about was found.
+- **Every other question: `decided_by` is `model`, `checked.answer` is `null` and `checked.free` holds up to three sentences by
+  MedGemma.** `boxes` is empty. Flag reasons: `unsupported` (names a finding without a box), `denies_box`, `advice` (urgency or
+  treatment), `not_checked` (a claim about the patient that nothing here can check). Without a flag it can still be wrong.
+- Neither `answer` nor `free`: MedGemma gave nothing usable twice, `checked.state` is `"error"`.
 
 ## Reviews: the doctor's version
 

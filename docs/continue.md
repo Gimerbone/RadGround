@@ -8,9 +8,9 @@ Last update: 30 December 2026.
 |---|---|---|
 | Desktop app, single pictures and batch review | `release/Asisten Rontgen.exe`, `app/` | Finished and tested on synthetic pictures. Home screen with recent files, folder and search since 29 December |
 | Local service | `src/cxr/api` | Finished and tested |
-| Model that finds the boxes | `src/cxr/detector`, `src/cxr/api/detector.py` | **RT-DETRv2, both halves, in the app** as `rtdetrv2-r50-fold0-fold1-20261230` (the same model as `...-20261229`, plus the hit rates). mAP50 0.348 (gate 0.20), see `comparison.md`. MM Grounding DINO Tiny (0.202, `grounding.md`) stays stored as `mm-gdino-t-fold0-fold1-20261229` |
+| Model that finds the boxes | `src/cxr/detector`, `src/cxr/api/detector.py` | **RT-DETRv2, both halves, in the app** as `rtdetrv2-r50-fold0-fold1-20261230-2` (the same model as `...-20261229`, plus the hit rates of findings and regions). mAP50 0.348 (gate 0.20), see `comparison.md`. MM Grounding DINO Tiny (0.202, `grounding.md`) stays stored as `mm-gdino-t-fold0-fold1-20261229` |
 | Second opinion on the whole picture | `src/cxr/classifier`, `src/cxr/api/classifier.py`, `data/classifier` | **RAD-DINO with our own small classifier, in the app** as `rad-dino-20261230`. `second_opinion.md` |
-| MedGemma 1.5 4B | `src/cxr/vlm`, `src/cxr/api/answerer.py`, `data/vlm` | In the app as published, 4 bits, tested. Not fine-tuned. Since 30 December it only explains what the boxes decided (`cxr/decision.py`). Switching: `models.md` |
+| MedGemma 1.5 4B | `src/cxr/vlm`, `src/cxr/api/answerer.py`, `data/vlm` | In the app as published, 4 bits, tested. Not fine-tuned. Since 30 December it explains what the boxes decided (`cxr/decision.py`) and answers all other questions in its own words (`cxr/question.py`). Switching: `models.md` |
 | GitHub | https://github.com/Gimerbone/RadGround (public) | Commit and push after every finished step. `scripts/safe_to_push.py` runs before every push |
 | RunPod | `scripts/runpod`, `runpod.md` | Nothing is running or stored there. Balance USD 3.03 on 29 December, of which USD 2 is the reserve |
 
@@ -22,10 +22,11 @@ Last update: 30 December 2026.
 4. Try the app with real X-rays: drag a DICOM and a folder in from Explorer, check that the patient's right is on the left of the screen, move a box, save, reopen.
 5. A doctor sets the priorities in the app ("Atur prioritas") and reads the Indonesian wording.
 6. A doctor: may "Tidak ditemukan" replace "Tidak bisa dinilai" for findings that boxes and hints together notice often enough (`decisions.md`, 65)?
+7. A doctor: which findings belong to "parenkim paru", "paru", "pleura" and "mediastinum" (`cxr/question.py`, `decisions.md` 71)?
 
 ## Next steps
 
 1. Further training of RT-DETRv2, if the owner wants it: start from `data/detector/rtdetr-fold0/best.pt` and `rtdetr-fold1/best.pt`, show pictures with rare findings more often (not written yet), and keep the choices on `vqa_val`. Atelectasis (46 training pictures) and pneumothorax (42) may stay out of reach without more data.
 2. Afterwards `cxr.detector.compare`, `cxr.detector.other_half` (12 minutes per half), `cxr.detector.release rtdetr-fold0 rtdetr-fold1`, `cxr.classifier.release rad-dino`, `cxr.detector.answers rtdetr-fold0 rtdetr-fold1` and `cxr.vlm.evaluate --boxes app`, to compare with the tables in `comparison.md` and `models.md`.
 3. "Cari di foto" in the app, only for the 14 trained findings.
-4. MedGemma: measure every new version with `cxr.vlm.evaluate`.
+4. MedGemma: measure every new version with `cxr.vlm.evaluate` (reasons) and `cxr.vlm.free` (free answers).

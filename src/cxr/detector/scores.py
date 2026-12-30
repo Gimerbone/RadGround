@@ -14,6 +14,7 @@ from cxr.decision import ANY
 from cxr.eval.metrics import DetectionImage, matches
 from cxr.geometry import Box, iou_matrix
 from cxr.labels import FINDINGS
+from cxr.question import REGIONS
 
 Detection = tuple[str, float, Box]
 MERGE_IOU = 0.55
@@ -162,18 +163,21 @@ def operating_points(
 def hit_counts(
     images: Sequence[DetectionImage], present: Sequence[Set[str]], threshold: float
 ) -> dict[str, list[int]]:
-    """Per finding: pictures where a box of it is shown, and pictures that have it.
+    """Per finding and region: pictures where a box of it is shown, and pictures that have it.
 
     Says what "no box" is worth (``cxr.decision``). ``present`` is the same as for the questions:
     findings that at least two radiologists marked, wherever. Taking only those with a true box,
     where two of them agreed on the place, would flatter the model.
     """
-    counts = {label: [0, 0] for label in (*FINDINGS, ANY)}
+    counts = {name: [0, 0] for name in (*FINDINGS, *REGIONS, ANY)}
     for image, there in zip(images, present, strict=True):
         shown = {d[0] for d in image.predicted if d[1] >= threshold}
         for label in there & set(FINDINGS):
             counts[label][0] += label in shown
             counts[label][1] += 1
+        for region, labels in REGIONS.items():
+            counts[region][0] += bool(there & labels and shown & labels)
+            counts[region][1] += bool(there & labels)
         counts[ANY][0] += bool(there and shown)
         counts[ANY][1] += bool(there)
     return counts

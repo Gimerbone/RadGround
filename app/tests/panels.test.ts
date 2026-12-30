@@ -59,6 +59,9 @@ describe('answer', () => {
     ['cannot_judge', 'Perlu ditinjau'],
     ['possible', 'Perlu ditinjau'],
     ['not_checked', 'Perlu ditinjau'],
+    ['unsupported', 'Perlu ditinjau'],
+    ['denies_box', 'Perlu ditinjau'],
+    ['advice', 'Perlu ditinjau'],
   ] as const)('%s: the flag comes before the answer', (reason, title) => {
     const html = answer(reason);
     expect(html).toContain('role="alert"');
@@ -66,7 +69,7 @@ describe('answer', () => {
     expect(html.indexOf(title)).toBeLessThan(html.lastIndexOf('Pertanyaan uji?'));
   });
 
-  it.each(['agree', 'agree_no', 'boxes_yes', 'boxes_no'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
+  it.each(['agree', 'agree_no', 'boxes_yes', 'boxes_no', 'region_yes', 'region_no', 'free'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
 
   it('a model that contradicts itself gets no big "Ada"', () => {
     expect(answer('agree')).toMatch(/class="status[^>]*>Ada</);
@@ -80,7 +83,24 @@ describe('answer', () => {
     headed('cannot_judge', 'Tidak bisa dinilai');
     headed('explanation_disagrees', 'Ditemukan'); // the explanation does not change what the boxes say
     expect(answer('boxes_yes')).toContain('Ditentukan dari kotak AI');
-    expect(answer('not_checked')).toContain('Dijawab MedGemma, tanpa kotak AI');
+    expect(answer('agree')).toContain('Dijawab MedGemma, tanpa kotak AI');
+  });
+
+  it.each(['free', 'not_checked', 'unsupported', 'denies_box', 'advice'] as const)('%s: a free answer always says whose it is and that it can be wrong', (name) => {
+    const html = answer(name);
+    expect(html).toMatch(/class="status[^>]*>Jawaban MedGemma</);
+    expect(html).toContain('bukan dari kotak AI. Bisa salah');
+    expect(html).not.toMatch(/Ditemukan|Tidak ada<|dirujuk jawaban/i);
+  });
+
+  it('a free answer is shown as it is, and none is an error', () => {
+    expect(answer('free')).toContain('Di tengah dada terdapat jantung.');
+    expect(answer('free_invalid')).toContain('Model tidak memberi jawaban yang sah');
+  });
+
+  it('a question about one region names what lies outside, and what "no box" there is worth', () => {
+    expect(answer('region_yes')).toContain('Temuan lain pada foto: Pleural effusion');
+    expect(answer('region_no')).toContain('menemukan kelainan di parenkim paru pada 771 dari 1749 foto');
   });
 
   it('says what "no box" is worth', () => {

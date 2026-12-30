@@ -49,7 +49,7 @@
     maxlength={QUESTION_LIMIT}
     readonly={ws.demo}
     disabled={!ws.canAsk}
-    placeholder={ws.demo ? 'Pilih pertanyaan demo di bawah' : 'Tulis pertanyaan'}
+    placeholder={ws.demo ? 'Pilih pertanyaan demo di bawah' : 'Tanya apa saja tentang foto ini'}
     bind:value={question}
     onkeydown={(event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -88,7 +88,10 @@
     <div class="answer">
       <p class="soft">{ws.answer.question}</p>
       <p class="status">{headingOf(checked)}</p>
-      {#if checked.answer}
+      {#if checked.free}
+        <p class="soft">{decidedText(checked)}</p>
+        <p>{checked.free}</p>
+      {:else if checked.answer}
         <p class="soft">{decidedText(checked)}</p>
         <p>{checked.answer.jawaban}</p>
         {#each checked.hints as hint (hint.label)}<p class="soft">{hintRateText(hint)}</p>{/each}
@@ -109,13 +112,13 @@
             onpointerleave={() => (ws.hovered = null)}
           >
             <span class="id">{finding.id}</span>
-            <span><b>{finding.label}</b><br />{placeText(finding)}<br />{ROLE_TEXT[role]}</span>
+            <span><b>{finding.label}</b><br />{placeText(finding)}{#if !checked.free}<br />{ROLE_TEXT[role]}{/if}</span>
             <span class="score">Skor AI {scoreText(finding.score)}</span>
           </li>
         {/each}
       </ul>
     {/if}
-    <p class="soft basis">Jawaban disusun dari temuan AI, bukan dari perubahan Anda di tab Temuan.</p>
+    <p class="soft basis">{checked.free ? 'MedGemma melihat foto dan temuan AI' : 'Jawaban disusun dari temuan AI'}, bukan perubahan Anda di tab Temuan.</p>
   </section>
 {/if}
 

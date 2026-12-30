@@ -102,7 +102,9 @@ describe('refuses', () => {
     ['a citation without a box', changed((b) => (b.checked.boxes = []))],
     ['an error state with an answer', changed((b) => (b.checked.state = 'error'))],
     ['a flag without a reason', changed((b) => (b.checked.flag_reason = null), 'side_mismatch')],
-    ['a checked answer the model did not give', changed((b) => (b.checked.answer.status = 'tidak_ada'))],
+    ['two answers at once', changed((b) => (b.checked.free = 'Jantung.'))],
+    ['no answer at all', changed((b) => (b.checked.free = null), 'free')],
+    ['a free answer by the boxes', changed((b) => (b.checked.decided_by = 'boxes'), 'free')],
     ['no body', null],
   ];
   it.each(cases)('%s', (_, body) => {
@@ -200,8 +202,9 @@ describe('demo', () => {
     const opened = parse(StudySchema, await demo.study(picture), '');
     expect((await demo.detect(picture, opened)).findings).toHaveLength(3);
     for (const question of DEMO_QUESTIONS) {
-      const { vlm } = await demo.analyze(picture, question, opened);
-      if (vlm) expect([vlm.jawaban, vlm.alasan].every((text) => !text || text.startsWith('[Demo]'))).toBe(true);
+      const { answer, free } = (await demo.analyze(picture, question, opened)).checked;
+      const texts = answer ? [answer.jawaban, answer.alasan] : [free];
+      expect(texts.every((text) => !text || text.startsWith('[Demo]'))).toBe(true);
     }
   });
 

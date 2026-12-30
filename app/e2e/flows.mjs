@@ -375,6 +375,34 @@ export const flows = {
     await stop();
   },
 
+  /** The owner's three examples: the boxes answer only the one about findings. */
+  async 'any question'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    await load(page, file('rahasia_uji.dcm'));
+    await page.waitForSelector('.row');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    await shot(page, '20-ask');
+    const ask = async (question) => {
+      await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
+      await page.keyboard.press('Enter');
+      await page.locator('.answer', { hasText: question }).waitFor();
+      return [await page.innerText('.answer .status'), await page.innerText('.answer'), await page.locator('.flag').count()];
+    };
+    for (const question of ['Organ apa yang ada di bagian tengah dada?', 'Apakah kelainan kadar lemak dalam darah dapat diketahui dari foto ini?']) {
+      const [heading, text, flags] = await ask(question);
+      check(question, heading === 'Jawaban MedGemma' && text.includes('Di bagian tengah dada terdapat jantung.') && !text.includes('json') && text.includes('Bisa salah') && !flags, text);
+    }
+    await shot(page, '20-ask-free');
+    const [heading, text] = await ask('Apakah ada kelainan pada kedua parenchym?');
+    check('only the finding in the lung counts', heading === 'Ditemukan' && text.includes('Tampak 1 temuan: Nodule/Mass'), text);
+    check('and the others are named', text.includes('Temuan lain pada foto: Pleural effusion'), text);
+    await shot(page, '20-ask-region');
+    const [, , warned] = await ask('Apakah ada patah tulang rusuk?');
+    check('a claim about the patient carries a warning', warned === 1);
+    await shot(page, '20-ask-claim');
+    await stop();
+  },
+
   /** The same models for someone who takes their time: everything is loaded before it is needed. */
   async 'the real models, loaded early'({ open, repo, file, check }) {
     const start = Date.now();
@@ -422,7 +450,15 @@ export const flows = {
     const warned = await page.getByText('Model penanda belum dilatih').count();
 
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
-    for (const [number, question] of ['Apakah ada efusi pleura?', 'Apakah jantung membesar?', 'Apa saja kelainan pada foto ini?'].entries()) {
+    const questions = [
+      'Apakah ada efusi pleura?',
+      'Apakah jantung membesar?',
+      'Apa saja kelainan pada foto ini?',
+      'Organ apa yang ada di bagian tengah dada?',
+      'Apakah kelainan kadar lemak dalam darah dapat diketahui dari foto ini?',
+      'Apakah ada kelainan pada kedua parenchym?',
+    ];
+    for (const [number, question] of questions.entries()) {
       await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
       await page.keyboard.press('Enter');
       const answered = page.locator('.answer', { hasText: question }).or(page.locator('.content [role=alert]'));
@@ -460,7 +496,8 @@ export const flows = {
       ['Apakah ada atelektasis?', 'Mungkin ada', 'AI tidak tahu lokasinya'],
       ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Tidak ada kotak bukan berarti tidak ada kelainan'],
       ['Apakah ada fibrosis paru?', 'Tidak ditemukan'],
-      ['Apakah ada patah tulang rusuk?', 'Tidak ada', 'di luar 14 jenis temuan'],
+      ['Organ apa yang ada di bagian tengah dada?', 'Jawaban MedGemma'],
+      ['Apakah ada patah tulang rusuk?', 'Jawaban MedGemma', 'di luar 14 jenis temuan'],
     ];
     for (const [number, [question, heading, warning]] of answers.entries()) {
       await page.locator('.examples').getByRole('button', { name: question }).click();

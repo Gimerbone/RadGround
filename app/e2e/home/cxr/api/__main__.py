@@ -51,12 +51,14 @@ if os.environ.get("E2E_MODELS"):
         return build_detector_output(study.study_id, w, h, found, study.midline_px)
 
     def generate(study, found, question, attempt, decided):
+        if decided is None:
+            return "Di bagian tengah dada terdapat jantung.\n\n```json\n[]\n```"
         side = "kiri" if "mana" in question else "kanan"
         return json.dumps(
             {
                 "status": "tidak_ada",
                 "jawaban": "Tidak tampak.",
-                "alasan": f"Terlihat cairan di sisi {side}." if decided else "",
+                "alasan": f"Terlihat cairan di sisi {side}.",
                 "temuan_id": [],
             }
         )

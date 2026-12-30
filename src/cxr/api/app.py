@@ -38,7 +38,7 @@ from cxr.api.reviews import (
 )
 from cxr.api.study import NotAnImage, Study, UnsupportedImage, read_study
 from cxr.checker import respond
-from cxr.contracts import Classification, DetectorOutput, VlmAnswer, parse_vlm_answer
+from cxr.contracts import Classification, DetectorOutput, VlmAnswer
 
 MAX_BYTES = 200 * 2**20
 REMEMBERED = 200  # pictures that the models need not look at again
@@ -285,7 +285,6 @@ def create_app(
             return problem(422, "invalid")
         if detector is None or answerer is None:
             return problem(503, "no_model")
-        texts = []
 
         def attempt(n: int, decided: VlmAnswer | None) -> str:
             try:
@@ -297,19 +296,14 @@ def create_app(
                 if classifier:
                     classifier.make_room()
                 text = answerer.generate(s, found, question, n, decided)
-            texts.append(text)
             return text
 
         with one_at_a_time:
             found = detect_with(detector, s)
             classes = classify_with(classifier, s, found) if classifier else None
             checked = respond(attempt, found, question, detector.hits, classes)
-        # What the boxes decided is already in contract B's form.
-        by_boxes = checked.decided_by == "boxes"
-        vlm = checked.answer if by_boxes else parse_vlm_answer(texts[-1])
         return {
             "detector": found.model_dump(mode="json"),
-            "vlm": vlm and vlm.model_dump(mode="json"),
             "checked": checked.model_dump(mode="json"),
         }
 

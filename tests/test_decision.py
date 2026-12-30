@@ -1,4 +1,3 @@
-import itertools
 import json
 
 import pytest
@@ -128,13 +127,6 @@ def test_medgemma_is_not_asked_when_the_boxes_cannot_judge():
     r, asked = ask("Apakah ada pneumotoraks?", "Paru mengembang baik.")
     assert (r.answer.status, r.answer.alasan, r.flag_reason) == ("tidak_yakin", "", "cannot_judge")
     assert asked == [] and r.hit_rates == [HitRate(label="Pneumothorax", found=0, images=5)]
-
-
-def test_an_answer_by_medgemma_alone_always_carries_a_flag():
-    for status, detector in itertools.product(("ada", "tidak_ada"), (EMPTY, DET)):
-        r, asked = ask("Apakah ada patah tulang rusuk?", "", detector, status)
-        assert r.decided_by == "model" and asked == [None] and r.boxes == []
-        assert (r.flag, r.flag_reason) == (FLAG_REVIEW, "not_checked")
 
 
 def test_the_answer_of_the_boxes_stands_without_a_reason():

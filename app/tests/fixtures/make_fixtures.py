@@ -23,7 +23,6 @@ from cxr.contracts import (  # noqa: E402
     VlmAnswer,
     build_classification,
     build_detector_output,
-    parse_vlm_answer,
 )
 from cxr.decision import ANY  # noqa: E402
 from cxr.labels import _ALIASES, FINDINGS  # noqa: E402
@@ -59,7 +58,17 @@ BOXES_DECIDE = {
     "boxes_no": ("Apakah ada fibrosis paru?", "Paru tampak bersih."),
     "explanation_disagrees": ("Apakah ada efusi pleura?", "Tidak tampak efusi pleura."),
     "cannot_judge": ("Apakah ada pneumotoraks?", ""),
-    "not_checked": ("Apakah ada patah tulang rusuk?", "Tulang tampak utuh."),
+    "region_yes": ("Apakah ada kelainan pada parenkim paru?", "Tampak bayangan bulat kecil."),
+    "region_no": ("Apakah ada kelainan pada parenkim paru kanan bawah?", "Tampak bersih."),
+}
+# Questions that the boxes cannot answer: MedGemma writes its own sentences.
+FREE = {
+    "free": ("Organ apa yang ada di bagian tengah dada?", "Di tengah dada terdapat jantung."),
+    "not_checked": ("Apakah ada patah tulang rusuk?", "Tulang rusuk tampak utuh."),
+    "unsupported": ("Organ apa yang ada di sisi kiri?", "Paru kiri, dan tampak pneumotoraks."),
+    "denies_box": ("Organ apa yang ada di sisi kanan?", "Paru kanan. Tidak tampak efusi pleura."),
+    "advice": ("Obat apa yang cocok untuk pasien ini?", "Itu keputusan dokter."),
+    "free_invalid": ("Organ apa yang ada di bagian tengah dada?", ""),
 }
 # Here the classifier suspects something too.
 SUSPECTED = {
@@ -78,15 +87,15 @@ def classification(detector):
     return build_classification("uji-1", scores, limits, tested, detector)
 
 
-HITS = {"Pulmonary fibrosis": (288, 826), "Pneumothorax": (0, 47), ANY: (3127, 3540)}
+HITS = {"Pulmonary fibrosis": (288, 826), "Pneumothorax": (0, 47), "parenkim paru": (771, 1749),
+        ANY: (3127, 3540)}  # fmt: skip
 
 
 def by_boxes(detector, question, status, text, why, ids=(), classes=None):
     raw = json.dumps({"status": status, "jawaban": text, "alasan": why, "temuan_id": list(ids)})
-    checked = respond(lambda *_: raw, detector, question, HITS, classes)
+    checked = respond(lambda _, decided: raw if decided else why, detector, question, HITS, classes)
     return {
         "detector": detector.model_dump(mode="json"),
-        "vlm": checked.answer and checked.answer.model_dump(mode="json"),
         "checked": checked.model_dump(mode="json"),
     }
 
@@ -98,11 +107,9 @@ def analysis(case, midline, suspected=False):
         return by_boxes(detector, case[0], "tidak_ada", "Tidak.", case[1], classes=classes)
     question, status, text, ids = case
     raw = json.dumps({"status": status, "jawaban": text, "alasan": "a", "temuan_id": ids})
-    vlm = parse_vlm_answer(raw)
     checked = answer_and_check(lambda _: raw, detector, question)
     return {
         "detector": detector.model_dump(mode="json"),
-        "vlm": vlm and vlm.model_dump(mode="json"),
         "checked": checked.model_dump(mode="json"),
     }
 
@@ -113,7 +120,7 @@ DEMO_DETECTIONS = [
     ("Cardiomegaly", 0.74, (365, 590, 750, 950)),
     ("Nodule/Mass", 0.46, (680, 290, 760, 370)),
 ]
-# Question, and what MedGemma would add. Only for the last one it also answers.
+# Question, and what MedGemma would add. The last two it answers by itself.
 DEMO_ANSWERS = [
     ("Apakah ada efusi pleura?", "Sudut kostofrenikus kanan tampak tumpul."),
     ("Apakah ada pembesaran jantung?", "Bayangan jantung tampak normal."),
@@ -122,6 +129,7 @@ DEMO_ANSWERS = [
     ("Apakah ada atelektasis?", ""),
     ("Apakah ada pneumotoraks?", ""),
     ("Apakah ada fibrosis paru?", "Corakan paru tampak dalam batas wajar."),
+    ("Organ apa yang ada di bagian tengah dada?", "Di bagian tengah dada terdapat jantung."),
     ("Apakah ada patah tulang rusuk?", "Tulang rusuk tampak utuh."),
 ]
 
@@ -131,9 +139,8 @@ def demo():
     classes = classification(detector)
     answers = []
     for question, why in DEMO_ANSWERS:
-        text = "Tidak tampak patah tulang rusuk."
-        body = by_boxes(detector, question, "tidak_ada", text, why and f"[Demo] {why}", classes=classes)
-        for answer in (body["vlm"], body["checked"]["answer"]):
+        body = by_boxes(detector, question, "tidak_ada", "Tidak.", why and f"[Demo] {why}", classes=classes)
+        if answer := body["checked"]["answer"]:
             answer["jawaban"] = f"[Demo] {answer['jawaban']}"
         answers.append({"question": question, "analysis": body})
     return {
@@ -171,7 +178,7 @@ fixtures = {
     },
     "analyses": {
         k: analysis(c, 1190.5 if i % 2 else None, k in SUSPECTED)
-        for i, (k, c) in enumerate((CASES | BOXES_DECIDE | SUSPECTED).items())
+        for i, (k, c) in enumerate((CASES | BOXES_DECIDE | FREE | SUSPECTED).items())
     },
     "classification": classification(
         build_detector_output("sintetis", 2336, 2836, DETECTIONS, None)

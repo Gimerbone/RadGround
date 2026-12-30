@@ -16,6 +16,9 @@ const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string
   possible: 'Klasifikasi seluruh foto mencurigainya, tetapi tidak ada kotak. AI tidak tahu lokasinya, jadi periksa sendiri fotonya.',
   cannot_judge: 'AI penanda jarang atau tidak pernah menemukan jenis ini. Tidak ada kotak bukan berarti tidak ada kelainan.',
   not_checked: 'Pertanyaan ini di luar 14 jenis temuan AI penanda, jadi jawaban MedGemma tidak bisa dicocokkan dengan kotak.',
+  unsupported: 'Jawaban MedGemma menyebut temuan yang tidak punya kotak AI.',
+  denies_box: 'Jawaban MedGemma menyangkal temuan yang punya kotak AI.',
+  advice: 'Kegawatan, pengobatan, dan pemeriksaan lanjutan adalah keputusan dokter, bukan AI.',
 };
 
 export function flagOf(checked: CheckedAnswer): { title: string; explanation: string } | null {
@@ -30,8 +33,10 @@ export function flagOf(checked: CheckedAnswer): { title: string; explanation: st
  * The big word above an answer. A model that contradicts itself has not said either. When the
  * boxes decide, "Tidak ditemukan" and not "Tidak ada": only a doctor can say that.
  */
-export const headingOf = ({ answer, flag_reason, decided_by }: CheckedAnswer) =>
-  answer === null
+export const headingOf = ({ answer, free, flag_reason, decided_by }: CheckedAnswer) =>
+  free !== null
+    ? 'Jawaban MedGemma'
+    : answer === null
     ? 'Tidak ada jawaban'
     : flag_reason === 'contradicts_itself'
       ? 'Tidak jelas'
@@ -45,12 +50,14 @@ const BOXES_TEXT: Record<VlmAnswer['status'], string> = {
   tidak_yakin: 'Tidak bisa dinilai',
 };
 
-export const decidedText = ({ decided_by, hints }: CheckedAnswer): string =>
-  decided_by === 'model' ? 'Dijawab MedGemma, tanpa kotak AI' : hints.length ? 'Ditentukan dari kotak dan klasifikasi AI' : 'Ditentukan dari kotak AI';
+export const decidedText = ({ decided_by, hints, free }: CheckedAnswer): string =>
+  free !== null ? 'Kata-kata model bahasa, bukan dari kotak AI. Bisa salah, juga untuk pengetahuan umum.' : decided_by === 'model' ? 'Dijawab MedGemma, tanpa kotak AI' : hints.length ? 'Ditentukan dari kotak dan klasifikasi AI' : 'Ditentukan dari kotak AI';
 
 /** What "no box" is worth. */
-export const hitRateText = ({ label, found, images }: CheckedAnswer['hit_rates'][number]) =>
-  label === null
+export const hitRateText = ({ label, region, found, images }: CheckedAnswer['hit_rates'][number]) =>
+  region !== null
+    ? `Saat diuji, AI penanda menemukan kelainan di ${region} pada ${found} dari ${images} foto yang memilikinya.`
+    : label === null
     ? `Saat diuji, AI penanda menemukan sesuatu pada ${found} dari ${images} foto yang ada kelainannya.`
     : `Saat diuji, AI penanda menemukan ${label} pada ${found} dari ${images} foto yang memilikinya.`;
 
@@ -204,8 +211,9 @@ export const WAIT_TEXT = {
 export const EXAMPLE_QUESTIONS = [
   'Kelainan apa yang tampak pada foto ini?',
   'Apakah ada efusi pleura?',
-  'Apakah ada pembesaran jantung?',
-  'Di mana letak nodul?',
+  'Apakah ada kelainan pada parenkim paru kanan?',
+  'Organ apa yang ada di bagian tengah dada?',
+  'Apa perbedaan konsolidasi dan atelektasis?',
 ];
 
 export const SHORTCUTS: [string, string][] = [

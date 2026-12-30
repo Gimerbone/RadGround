@@ -76,7 +76,7 @@ The owner decided this after the comparison below. "Ada" here means that the app
 
 The 95% range of the difference on the 400 questions is +0.05 to +0.14. MedGemma's answer was read from the first word of its status, which it would have written next.
 
-What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
+What the app does with a question (`cxr/question.py` sorts it, then `cxr/decision.py` and `cxr/checker.py`):
 
 | Question | Heading | Text | MedGemma |
 |---|---|---|---|
@@ -84,7 +84,42 @@ What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
 | Without a box, but the classifier suspects it (`second_opinion.md`) | Mungkin ada, with a warning | How many such hints were right in the test. Nobody knows where | Is not asked |
 | Without both | Tidak ditemukan | Plus how often the box model finds this finding | Gives the reason |
 | Without both, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | "No box" says nothing here | Is not asked: its reason would sound like an answer |
-| Anything else ("patah tulang?") | MedGemma's own | Always with a warning that no box can support it | Answers alone |
+| Anything else ("Organ apa yang ada di bagian tengah dada?") | Jawaban MedGemma | Up to three plain sentences, always with the line that they do not come from the boxes and can be wrong | Answers freely |
+
+### Any question (30 December 2026)
+
+- **The owner's three examples.** The organ in the middle of the chest and the blood fat go to MedGemma. "Kelainan pada kedua parenchym?" goes to the boxes, and only findings in the lung tissue count. Before this change both of the last two were answered with every box on the picture.
+- **A question about "kelainan" or "normal" is only for the boxes if every word in it is known** (`cxr/question.py`). An unknown word sends it to MedGemma. All 113 wordings published in Indo-CXR-VQA still go to the boxes.
+- **Regions:** "parenkim paru" is every finding except the three of the pleura and the large heart or aorta. "Paru" includes the pleura. Calcification and "other lesion" count as lung. Boxes elsewhere are still named: "Temuan lain pada foto: ...". **A doctor should check these definitions.**
+- Side and height in the question ("kiri atas") choose among the boxes.
+- **An amber warning on a free answer** appears when it names a finding without a box, denies one that has a box, claims something about the patient that nothing here can check ("tidak ada patah tulang"), or when the question is about urgency or treatment.
+- **MedGemma gets a few textbook facts with every free question** (`FACTS` in `cxr/vlm/prompt.py`): what lies in the middle of the chest and under the lungs, which side the liver, stomach and heart apex are on, and that air is black and fluid white. Without them it often said that the lungs are in the middle of the chest. On 12 validation pictures with three such questions, 10 of 36 answers fitted without the facts and 35 of 36 with them. The price: it answers from the textbook, also for a patient whose heart is on the right.
+- **Its longer explanations can still be medically wrong.** On a drawn test picture it wrote that fluid looks "lebih putih atau lebih gelap", and that a pneumothorax makes a white shadow. No check notices that. Therefore the line "Bisa salah, juga untuk pengetahuan umum" is always there.
+
+One region asked about, on the validation pictures (chosen on them, so a little flattered). "Before" is the old answer, which counted every box:
+
+| Asked about | | Ditemukan (right) | Mungkin ada (there) | Tidak ditemukan (right) |
+|---|---|---|---|---|
+| Parenkim paru, 540 pictures | before | 324 (50%) | 25 (20) | 191 (90%) |
+| | now | 108 (95%) | 46 (44) | 386 (86%) |
+| Paru, 527 pictures | before | 309 (62%) | 25 (22) | 193 (89%) |
+| | now | 142 (96%) | 45 (43) | 340 (84%) |
+| Pleura, 506 pictures | before | 297 (32%) | 18 (7) | 191 (97%) |
+| | now | 54 (91%) | 26 (22) | 426 (92%) |
+
+"Tidak ditemukan" is right a little less often than before, because a large heart no longer hides a missed lung finding. The app says how much it is worth: the box model shows something in the lung tissue on 771 of 1,749 pictures that have it (44%), in the lungs on 52%, in the pleura on 40%.
+
+Free answers on 8 validation pictures, 24 questions asked twice (`cxr.vlm.free`, totals only; "fits" means that an expected word is in the answer, not that a doctor agrees). The instruction was improved on these pictures, so other questions will do less well:
+
+| Kind | Answers | Fits | Seconds each |
+|---|---|---|---|
+| Anatomy | 12 of 12 | 12 | 2.4 |
+| Not visible on an X-ray (blood fat, age, name) | 14 of 14 | 14, all say plainly that it cannot be known | 3.8 |
+| General knowledge | 12 of 12, one with a warning | 12 | 4.2 |
+| Outside the 14 findings (rib fracture) | 6 of 6, all with a warning | nobody here can tell | 2.9 |
+| Urgency, medicine | 4 of 4, all with a warning | 3 | 3.7 |
+
+### The boxes' own answers
 
 - **Why "Tidak ditemukan" needs its number:** among pictures that have the finding, the box model shows a box on 92% for a large heart or aorta, 57% effusion, 51% nodule, 35% fibrosis, 24% opacity and 22% infiltration. ILD (16%), thickening (15%), consolidation (3%), calcification (1%), atelectasis, pneumothorax and "other lesion" (0%) are "tidak bisa dinilai" without a box.
 - These numbers are stored with each version (`hits`). They come from 5,174 pictures (`cxr.detector.other_half`): each half looked at the pictures that only the other half trained on. The 609 validation pictures have few of the rare findings and look better for some (ILD 43%, thickening 22%), partly by chance, partly because epoch and threshold were chosen on them, and partly because there both halves work together. The app tells the doctor the lower numbers.

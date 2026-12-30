@@ -187,7 +187,10 @@ def test_models(tmp_path):
 
     good = {"status": "tidak_ada", "jawaban": "Tidak.", "alasan": "Terlihat cairan."}
     answers = {0: "rusak", 1: json.dumps(good | {"temuan_id": []})}
-    answerer = service.Answerer("uji", lambda _s, _d, _q, n, _decided: answers[n])
+    free = ["Umur tidak dapat ditentukan dari foto ini."]
+    answerer = service.Answerer(
+        "uji", lambda _s, _d, _q, n, decided: answers[n] if decided else free[0]
+    )
     c = client(tmp_path, detector=fake_detector(), answerer=answerer)
     assert c.get("/health").json()["models"] == {
         "detector": "uji", "classifier": None, "vlm": "uji",
@@ -195,19 +198,19 @@ def test_models(tmp_path):
     got = post(c, "/detect", picture()).json()
     assert got["findings"][0]["side"] == "kanan" and got["detector"] == "uji"
     r = post(c, "/analyze", picture(), question="Apakah ada efusi pleura?").json()
-    assert r["detector"]["detector"] == "uji" and r["vlm"] == r["checked"]["answer"]
+    assert r["detector"]["detector"] == "uji" and set(r) == {"detector", "checked"}
     assert r["checked"]["decided_by"] == "boxes" and r["checked"]["flag"] is None
     # The boxes decide, and only the reason is MedGemma's.
-    assert r["vlm"]["status"] == "ada" and r["vlm"]["temuan_id"] == ["F1"]
-    assert r["vlm"]["alasan"] == "Terlihat cairan."
-    r = post(c, "/analyze", picture(), question="Berapa umur pasien?").json()
-    assert r["vlm"] == good | {"temuan_id": []} and r["checked"]["decided_by"] == "model"
-    assert r["checked"]["flag_reason"] == "not_checked"
+    answer = r["checked"]["answer"]
+    assert (answer["status"], answer["temuan_id"]) == ("ada", ["F1"])
+    assert answer["alasan"] == "Terlihat cairan." and r["checked"]["free"] is None
+    r = post(c, "/analyze", picture(), question="Berapa umur pasien?").json()["checked"]
+    assert (r["free"], r["answer"], r["decided_by"]) == (free[0], None, "model")
     for question in ("", "   ", "x" * 501):
         assert post(c, "/analyze", picture(), question=question).status_code == 422
-    answers[1] = "rusak"
-    r = post(c, "/analyze", picture(), question="Apa?").json()
-    assert r["vlm"] is None and r["checked"]["state"] == "error"
+    free[0] = ""
+    r = post(c, "/analyze", picture(), question="Organ apa ini?").json()["checked"]
+    assert (r["free"], r["state"]) == (None, "error")
 
 
 def test_second_opinion(tmp_path):

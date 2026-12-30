@@ -10,12 +10,12 @@ MedGemma only explains them.
   the app shows as "Mungkin ada". The classifier never takes a box away.
 * No box of a finding that the box model hardly ever finds: ``tidak_yakin``. There, "no box" says
   nothing, and "tidak ada" would be a false comfort.
-* The question is not about findings: ``None``, and MedGemma answers by itself.
+* The question is about one region, such as the lungs: only findings of that region count.
+* The question is not about findings (``cxr.question``): ``None``, and MedGemma answers freely.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -23,18 +23,14 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from cxr.contracts import Classification, ClassScore, DetectorOutput, Finding, VlmAnswer
-from cxr.labels import FINDINGS, mentioned_findings
+from cxr.labels import FINDINGS
+from cxr.question import REGIONS, read
 
 ANY = "any"  # key for "a picture with any finding got any box"
 JUDGES = 0.2  # with a box on fewer of the pictures that have the finding, "no box" says nothing
 
-Hits = Mapping[str, Sequence[int]]  # finding -> (pictures with a box, pictures with the finding)
-
-_GENERAL = re.compile(
-    r"\b(?:kelainan|abnormal\w*|temuan|normal|sehat|findings?|healthy)\b"
-    r"|^\s*apa (?:saja )?yang (?:terlihat|tampak)\b",
-    re.IGNORECASE,
-)
+# finding or region -> (pictures with such a box, pictures with such a finding)
+Hits = Mapping[str, Sequence[int]]
 
 
 class HitRate(BaseModel):
@@ -42,7 +38,8 @@ class HitRate(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    label: Literal[FINDINGS] | None  # type: ignore[valid-type]  # None: any finding
+    label: Literal[FINDINGS] | None  # type: ignore[valid-type]  # None: any finding ...
+    region: Literal[tuple(REGIONS)] | None = None  # type: ignore[valid-type]  # ... of this region
     found: int = Field(ge=0)
     images: int = Field(gt=0)
 
@@ -76,42 +73,50 @@ def _listed(findings: Sequence[Finding]) -> str:
     return _join(parts)
 
 
-def _asked_side(question: str) -> str | None:
-    named = {s for s in ("kanan", "kiri") if re.search(rf"\b{s}\b", question, re.IGNORECASE)}
-    return named.pop() if len(named) == 1 else None
+def _rate(hits: Hits, name: str) -> HitRate | None:
+    found, images = hits.get(name, (0, 0))
+    label, region = (name if name in names else None for names in (FINDINGS, REGIONS))
+    return HitRate(label=label, region=region, found=found, images=images) if images else None
 
 
-def _rate(hits: Hits, label: str) -> HitRate | None:
-    found, images = hits.get(label, (0, 0))
-    known = None if label == ANY else label
-    return HitRate(label=known, found=found, images=images) if images else None
+def _called(name: str) -> str:
+    return f"kelainan di {name}" if name in REGIONS else name
 
 
 def decide(
     question: str, detector: DetectorOutput, hits: Hits, classes: Classification | None = None
 ) -> Decision | None:
     """``detector`` must already be cut at the operating threshold."""
-    asked = frozenset(mentioned_findings(question))
-    if not asked and not _GENERAL.search(question):
+    q = read(question)
+    if not q.for_boxes:
         return None
-    side = _asked_side(question)
+    asked = q.labels
     relevant = [f for f in detector.findings if not asked or f.label in asked]
-    # "tengah" borders on both sides.
-    boxes = [f for f in relevant if side is None or f.side in (side, "tengah")]
+    # "tengah" borders on both sides, and on above and below.
+    boxes = [
+        f
+        for f in relevant
+        if (q.side is None or f.side in (q.side, "tengah"))
+        and (q.height is None or f.zone in (q.height, "tengah"))
+    ]
     elsewhere = [f for f in relevant if f not in boxes]
-    where = f" di sisi {side}" if side else ""
+    place = " ".join(p for p in (q.side and f"sisi {q.side}", q.height and f"zona {q.height}") if p)
+    where = f" di {place}" if place else ""
 
     hints = [c for c in classes.findings if c.possible] if classes else []
     hints = [c for c in hints if not asked or c.label in asked]
     seen = {f.label for f in boxes} | {c.label for c in hints}
-    missing = [f for f in FINDINGS if f in asked - seen] if asked else [] if seen else [ANY]
+    missing = [f for f in FINDINGS if f in q.findings - seen]
+    missing += [r for r in q.regions if not REGIONS[r] & seen]
+    if not asked and not seen:
+        missing = [ANY]
     rates = {m: _rate(hits, m) for m in missing}
     blind = [m for m, r in rates.items() if r is None or r.found < JUDGES * r.images]
     absent = [m for m in missing if m not in blind]
 
     says = []
     if boxes:
-        count = "" if asked else f"{len(boxes)} temuan: "
+        count = "" if q.findings else f"{len(boxes)} temuan: "
         says.append(f"Tampak {count}{_listed(boxes)}.")
     if hints:
         names = _join([c.label for c in hints])
@@ -123,13 +128,19 @@ def decide(
         known = f"satu pun dari {len(FINDINGS)} jenis temuan yang dikenalnya"
         says.append(f"AI tidak menemukan {known}{where}.")
     elif absent:
-        says.append(f"AI tidak menemukan {_join(absent, 'atau')}{where}.")
+        says.append(f"AI tidak menemukan {_join([*map(_called, absent)], 'atau')}{where}.")
     if ANY in blind:
         says.append("AI ini belum bisa menilai ada tidaknya kelainan.")
     elif blind:
-        says.append(f"AI ini belum bisa menilai ada tidaknya {_join(blind, 'atau')}.")
+        names = _join([*map(_called, blind)], "atau")
+        says.append(f"AI ini belum bisa menilai ada tidaknya {names}.")
     if elsewhere:
-        says.append(f"Di luar sisi {side} tampak {_listed(elsewhere)}.")
+        says.append(f"Di luar {place} tampak {_listed(elsewhere)}.")
+    if q.regions and (others := [f for f in detector.findings if f not in relevant]):
+        says.append(f"Temuan lain pada foto: {_listed(others)}.")
+    if q.outside:
+        names = _join(q.outside)
+        says.append(f"Di luar jenis temuan yang dikenal AI, jadi belum dijawab: {names}.")
 
     answer = VlmAnswer(
         status="ada" if boxes else "tidak_yakin" if hints or blind else "tidak_ada",

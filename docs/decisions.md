@@ -73,6 +73,12 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 66 | The models load as soon as the app opens (owner, 30 December 2026): boxes, then classification, then MedGemma | Nobody waits for them later. The cost: about 4 GB of the graphics card is taken while the app is open, also without a question. If it was too full for MedGemma, nothing is said until somebody asks |
 | 67 | MedGemma is stopped as soon as its answer is complete | As published it often writes the same answer twice. That took seconds, and the checker threw the doubled text away and asked again |
 | 68 | MedGemma's own image reader is not used for hints | Alone it notices a little less than RAD-DINO, together only 6% more, and hints would have to wait for MedGemma to load (`second_opinion.md`) |
+| 69 | **Any question may be asked** (owner, 30 December 2026). What is not about the 14 findings gets up to three plain sentences by MedGemma, without "ada" or "tidak ada" | A status only makes sense for something that can be present. "Organ apa...?" has none |
+| 70 | "Kelainan" in a question is for the boxes only if every other word is known | The blood fat question has that word too and was answered with boxes. A missing word costs little: MedGemma answers, and the app says so |
+| 71 | Questions about one region count only its findings, and name the others | "Kelainan pada parenkim?" was answered with a large heart. Calcification and "other lesion" count as lung: a box too many is seen, one left out is not. A doctor should check the lists |
+| 72 | Every free answer carries the line "Bisa salah", the amber warning only some | MedGemma's general knowledge has mistakes that no code can notice. If every answer were amber, nobody would look at the amber ones |
+| 73 | `/analyze` no longer repeats MedGemma's answer in `vlm` | It was the same text twice, and a free answer does not have that form |
+| 74 | Free questions carry a line of textbook anatomy | MedGemma put the lungs in the middle of the chest in half of the answers to the owner's own example. With the line it named the heart every time (`models.md`) |
 
 ## Owner's answers
 

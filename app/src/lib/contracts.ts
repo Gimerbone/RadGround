@@ -96,9 +96,10 @@ export const VlmAnswerSchema = v.strictObject({
   temuan_id: v.array(v.string()),
 });
 
-/** On how many validation pictures with this finding the box model showed a box. null: any finding. */
+/** On how many validation pictures with this finding the box model showed a box. label null: any finding, perhaps of one region. */
 export const HitRateSchema = v.strictObject({
   label: v.nullable(v.picklist(FINDINGS)),
+  region: v.nullable(v.picklist(['parenkim paru', 'paru', 'pleura', 'mediastinum'])),
   found: v.pipe(v.number(), v.integer(), v.minValue(0)),
   images: v.pipe(v.number(), v.integer(), v.minValue(1)),
 });
@@ -107,10 +108,12 @@ export const HitRateSchema = v.strictObject({
 export const CheckedAnswerSchema = v.strictObject({
   state: v.picklist(['ok', 'error']),
   answer: v.nullable(VlmAnswerSchema),
+  /** Instead of `answer`: MedGemma's own sentences about something that the boxes cannot answer. */
+  free: v.nullable(v.pipe(v.string(), v.minLength(1))),
   boxes: v.array(FindingSchema),
   flag: v.nullable(v.string()),
   flag_reason: v.nullable(
-    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure', 'explanation_disagrees', 'possible', 'cannot_judge', 'not_checked']),
+    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure', 'explanation_disagrees', 'possible', 'cannot_judge', 'not_checked', 'unsupported', 'denies_box', 'advice']),
   ),
   dropped_ids: v.array(v.string()),
   decided_by: v.picklist(['boxes', 'model']),
@@ -130,18 +133,13 @@ const sameFinding = (a: Finding, b: Finding) =>
 export const AnalysisSchema = v.pipe(
   v.strictObject({
     detector: DetectorOutputSchema,
-    vlm: v.nullable(VlmAnswerSchema),
     checked: CheckedAnswerSchema,
   }),
   v.check(
-    ({ vlm, checked }) => (checked.state === 'ok') === (checked.answer !== null) && (vlm === null) === (checked.answer === null),
+    ({ checked: { state, answer, free } }) => [answer, free].filter((given) => given !== null).length === (state === 'ok' ? 1 : 0),
     'state and answers do not belong together',
   ),
-  v.check(
-    ({ vlm, checked: { answer } }) =>
-      !vlm || !answer || (vlm.status === answer.status && vlm.jawaban === answer.jawaban && vlm.alasan === answer.alasan),
-    'the checked answer is not the answer of the model',
-  ),
+  v.check(({ checked }) => checked.free === null || checked.decided_by === 'model', 'the boxes do not write free answers'),
   v.check(({ checked }) => (checked.flag === null) === (checked.flag_reason === null), 'flag and flag_reason do not belong together'),
   v.check(
     ({ detector, checked }) =>

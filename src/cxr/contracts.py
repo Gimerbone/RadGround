@@ -158,6 +158,32 @@ def parse_vlm_answer(text: str) -> VlmAnswer | None:
     return answer if answer.jawaban.strip() else None
 
 
+FREE_SENTENCES = 3
+_END_OF_FREE = re.compile(r"\n\s*\n|```|\n\s*[\[{]")
+_SENTENCE = re.compile(r"[^\s](?:.*?)[.!?][\"')]*(?=\s|$)")
+
+
+def _free_sentences(text: str) -> tuple[list[str], str]:
+    """The whole sentences of the first paragraph, each once, and what comes after them."""
+    said = _END_OF_FREE.split(text.strip(), maxsplit=1)[0]
+    said = " ".join(re.sub(r"^\s*[-*]\s+|[*#`]", "", said, flags=re.MULTILINE).split())
+    found = list(_SENTENCE.finditer(said))
+    rest = said[found[-1].end() :] if found else said
+    return list(dict.fromkeys(m.group() for m in found)), rest.strip()
+
+
+def free_answer_ended(text: str) -> bool:
+    """MedGemma as published goes on after its answer: with lists of boxes, or the same again."""
+    count = len(_SENTENCE.findall(" ".join(text.split())))
+    return count >= FREE_SENTENCES or bool(_END_OF_FREE.search(text.lstrip()))
+
+
+def parse_free_answer(text: str) -> str | None:
+    """At most three plain sentences. One that was cut off is left out."""
+    sentences, rest = _free_sentences(text)
+    return " ".join(sentences[:FREE_SENTENCES]) or rest or None
+
+
 def dump_vlm_answer(answer: VlmAnswer) -> str:
     """The one serialisation used for training targets, so parse and dump cannot drift."""
     return json.dumps(answer.model_dump(), ensure_ascii=False)

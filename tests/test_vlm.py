@@ -150,12 +150,12 @@ def test_a_trained_version_replaces_it_and_back(tiny, tmp_path):
         releases.use(data, "nothing")
     with pytest.raises(ValueError):
         releases.publish(folder, {**plain, "trained": True})
-    # Random weights write nonsense, twice. That is an error, never a guess.
-    got = post(c, "/analyze", dicom(), question="Berapa umur pasien?").json()
-    assert got["vlm"] is None and got["checked"]["state"] == "error"
-    # What the boxes decided stands without a reason.
-    got = post(c, "/analyze", dicom(), question="Apakah ada kardiomegali?").json()
-    assert (got["vlm"]["status"], got["vlm"]["alasan"]) == ("ada", "")
+    # Without a decision of the boxes the model answers in its own words, here nonsense.
+    got = post(c, "/analyze", dicom(), question="Berapa umur pasien?").json()["checked"]
+    assert got["answer"] is None and got["decided_by"] == "model"
+    # What the boxes decided stands without a reason. Nonsense is never one.
+    got = post(c, "/analyze", dicom(), question="Apakah ada kardiomegali?").json()["checked"]
+    assert (got["answer"]["status"], got["answer"]["alasan"]) == ("ada", "")
 
 
 def study():
@@ -190,7 +190,7 @@ def test_the_boxes_only_leave_the_card_when_the_answer_needs_the_room(tmp_path):
     for others, left in (([], []), ([1], [1]), ([1], [1])):
         full[:] = others
         r = post(c, "/analyze", dicom(), question="Normal?")
-        assert r.status_code == 200 and r.json()["vlm"]["status"] == "ada"
+        assert r.status_code == 200 and r.json()["checked"]["answer"]["status"] == "ada"
         assert asked_to_leave == left
 
 
@@ -235,6 +235,9 @@ def test_an_answer_ends_where_it_is_complete():
     assert infer.up_to_its_end(one[:-1]) is None
     assert infer.up_to_its_end("") is None
     letters = torch.tensor([[ord(c) for c in one]])
-    stop = infer.WhenComplete(lambda ids: "".join(map(chr, ids.tolist())))
+    stop = infer.WhenComplete(
+        lambda ids: "".join(map(chr, ids.tolist())),
+        lambda text: infer.up_to_its_end(text) is not None,
+    )
     first = next(n for n in range(1, len(one) + 1) if stop(letters[:, :n], None).all())
     assert first == len(one)  # not at a bracket inside a sentence

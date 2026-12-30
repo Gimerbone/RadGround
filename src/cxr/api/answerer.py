@@ -23,7 +23,8 @@ class NoRoom(Exception):
 class Answerer:
     version: str
     # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid. The
-    # last argument is what the boxes decided, or None when the model has to answer by itself.
+    # last argument is what the boxes decided: then the text is contract B with a reason. With
+    # None the model answers freely, in plain sentences.
     generate: Callable[[Study, DetectorOutput, str, int, VlmAnswer | None], str]
     prepare: Callable[[], None] = lambda: None  # load it before the first question comes
 
@@ -77,8 +78,10 @@ def load_answerer(folder: Path) -> Answerer | None:
         decided: VlmAnswer | None = None,
     ) -> str:
         with _full_means_no_room():
-            from cxr.vlm.infer import answer
+            from cxr.vlm.infer import answer, talk
 
+            if decided is None:
+                return talk(ready(), study.pixels, question, found, attempt)
             return answer(ready(), study.pixels, question, found, attempt, decided)
 
     return Answerer(release["version"], generate, prepare)

@@ -2,9 +2,12 @@
 
 ``respond`` is what the app uses. For questions about findings the boxes decide (``cxr.decision``)
 and MedGemma only gives the reason, which is flagged when it says something else than the boxes.
-Other questions MedGemma answers by itself, always with a flag, because no box can support it.
+Other questions MedGemma answers freely, in its own sentences (``free``). The app always says so.
+Such an answer is flagged when it names a finding without a box or denies one with a box, and when
+the question asks for a claim about the patient, for treatment or for urgency (``cxr.question``).
 
-``check`` is for answers where MedGemma decides. These cases go beyond the table in the handoff
+``check`` is for answers where MedGemma decides, which only ``cxr.vlm.evaluate`` still measures.
+These cases go beyond the table in the handoff
 (see docs/decisions.md):
 
 * The answer is ``ada`` without a usable citation although the detector DID find the class.
@@ -30,10 +33,12 @@ from cxr.contracts import (
     DetectorOutput,
     Finding,
     VlmAnswer,
+    parse_free_answer,
     parse_vlm_answer,
 )
 from cxr.decision import Decision, HitRate, Hits, decide
 from cxr.labels import mentioned_findings
+from cxr.question import Question, read
 
 DISCLAIMER = "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
 FLAG_NOT_LOCATED = "lokasi tidak ditemukan detektor"
@@ -52,6 +57,9 @@ Reason = Literal[
     "possible",
     "cannot_judge",
     "not_checked",
+    "unsupported",
+    "denies_box",
+    "advice",
 ]
 
 
@@ -62,6 +70,7 @@ class CheckedAnswer(BaseModel):
 
     state: Literal["ok", "error"]
     answer: VlmAnswer | None
+    free: str | None = None  # instead of ``answer``: MedGemma's own sentences
     boxes: list[Finding]
     flag: str | None
     flag_reason: Reason | None
@@ -201,7 +210,53 @@ def answer_and_check(
     )
 
 
-_ABOUT_THE_WORDS = ("contradicts_itself", "finding_mismatch", "model_unsure")
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+_THIS_PICTURE = re.compile(
+    r"\b(?:foto|gambar|citra|rontgen|dada|pasien)\s+ini\b|\bthis\s+(?:\w+\s+)?(?:image|patient|x-ray)\b",
+    re.IGNORECASE,
+)
+# "Umur tidak dapat ditentukan dari foto ini" claims nothing about the patient.
+_DECLINES = re.compile(
+    r"\btidak\s+(?:dapat|bisa|mungkin)\s+(?:di)?(?:me\w+|ketahui|tentukan|lihat|nilai|pastikan)\b"
+    r"|\b(?:cannot|can't|not possible to|unable to)\b",
+    re.IGNORECASE,
+)
+_URGENT = re.compile(r"\b(?:gawat|darurat|segera|mengancam|emergency|urgent\w*)\b", re.IGNORECASE)
+
+
+def _free_problem(text: str, detector: DetectorOutput, question: Question) -> Reason | None:
+    """Does a free answer fit the boxes? In an answer about medicine in general, only what it says
+    about this picture counts: "efusi dapat disebabkan oleh pneumonia" claims nothing."""
+    parts = _SENTENCE.split(text)
+    if question.general_knowledge:
+        parts = [p for p in parts if _THIS_PICTURE.search(p)]
+    claimed = set().union(*map(_claimed_findings, parts))
+    denied = set().union(*map(_denied_findings, parts))
+    there = {f.label for f in detector.findings}
+    if (denied & there) - claimed:
+        return "denies_box"
+    if claimed - there:
+        return "unsupported"
+    if _URGENT.search(text):
+        return "advice"
+    declined = question.doubt == "not_checked" and _DECLINES.search(parts[0] if parts else "")
+    return None if declined else question.doubt
+
+
+def _free(
+    generate: Callable[[int], str], detector: DetectorOutput, question: str, max_tries: int
+) -> CheckedAnswer:
+    said = next(filter(None, (parse_free_answer(generate(n)) for n in range(max_tries))), None)
+    problem = _free_problem(said, detector, read(question)) if said else None
+    return CheckedAnswer(
+        state="ok" if said else "error",
+        answer=None,
+        free=said,
+        boxes=[],
+        flag=FLAG_REVIEW if problem else None,
+        flag_reason=problem,
+        dropped_ids=[],
+    )
 
 
 def _reason_problem(decision: Decision, reason: str, detector: DetectorOutput) -> Reason | None:
@@ -248,7 +303,8 @@ def respond(
     classes: Classification | None = None,
     max_tries: int = 2,
 ) -> CheckedAnswer:
-    """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason.
+    """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason, with
+    ``None`` it answers freely.
 
     Without a valid reason the answer of the boxes still stands. When the boxes cannot judge,
     MedGemma is not asked: its reason would sound like an answer. Nor does it hear about what only
@@ -256,13 +312,7 @@ def respond(
     """
     decision = decide(question, detector, hits, classes)
     if decision is None:
-        result = answer_and_check(lambda n: generate(n, None), detector, question, max_tries)
-        if result.answer is None or result.flag_reason in _ABOUT_THE_WORDS:
-            return result
-        # Boxes that the answer does not cite neither support nor contradict it.
-        cited = [f for f in result.boxes if f.id in result.answer.temuan_id]
-        update = {"boxes": cited, "flag": FLAG_REVIEW, "flag_reason": "not_checked"}
-        return result.model_copy(update=update)
+        return _free(lambda n: generate(n, None), detector, question, max_tries)
     if decision.answer.status == "tidak_yakin":
         return _decided(decision, "", detector)
     boxes_only = decide(question, detector, hits).answer

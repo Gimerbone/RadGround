@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from cxr.contracts import DetectorOutput, VlmAnswer, dump_vlm_answer
 from cxr.geometry import px_to_prompt
 
@@ -29,6 +31,26 @@ EXPLAIN = (
 )
 NO_DETECTIONS = "Temuan detektor: tidak ada."
 
+# For questions that the boxes cannot answer (``cxr.question``). Plain sentences instead of JSON.
+# Short and without a list: MedGemma as published reads a longer instruction back to the doctor.
+FREE = (
+    "Anda membantu dokter yang sedang melihat satu foto rontgen dada frontal. Jawab hanya yang "
+    "ditanyakan, singkat dan langsung, paling banyak tiga kalimat. 'Kanan' dan 'kiri' berarti sisi "
+    "pasien. Bila ditanya tentang hal yang tidak terlihat pada foto rontgen, misalnya hasil "
+    "laboratorium, umur, atau riwayat pasien, katakan bahwa itu tidak bisa diketahui dari foto "
+    "ini dan sebutkan pemeriksaan yang diperlukan. Sebut kelainan pada foto hanya bila ada dalam "
+    "daftar temuan detektor. Diagnosis pasti, kegawatan, dan pengobatan adalah keputusan dokter. "
+    "Bila tidak yakin, katakan tidak yakin."
+)
+# Textbook facts. Without them MedGemma puts the lungs in the middle of the chest (docs/models.md).
+FACTS = (
+    "Fakta dasar: di tengah dada, di antara kedua paru, ada jantung, aorta, trakea, dan tulang "
+    "belakang; di bawah paru ada diafragma, yaitu otot pernapasan utama, lalu hati di sisi kanan "
+    "dan lambung di sisi kiri. Apeks jantung mengarah ke kiri. Pada foto rontgen udara tampak "
+    "hitam, sedangkan cairan, jaringan padat, dan tulang tampak lebih putih."
+)
+_ENGLISH = re.compile(r"\b(?:what|which|where|how|why|is|are|does|the|can)\b", re.IGNORECASE)
+
 
 def beginning(decided: VlmAnswer | None) -> str:
     if decided is None:
@@ -49,23 +71,62 @@ def findings_block(detector: DetectorOutput) -> str:
     return "\n".join(lines)
 
 
+def free_text(question: str, detector: DetectorOutput) -> str:
+    """Without scores and coordinates: MedGemma would repeat them."""
+    found = [f"{f.label} (sisi {f.side}, zona {f.zone})" for f in detector.findings]
+    listed = f"Temuan detektor: {'; '.join(found)}." if found else NO_DETECTIONS
+    language = "\nAnswer in English." if _ENGLISH.search(question) else ""
+    return f"{listed}\n\nPertanyaan: {question.strip()}{language}"
+
+
 def user_text(question: str, detector: DetectorOutput | None, decided: bool = False) -> str:
     """``detector=None`` is the image-only condition (Phase 3 and run R4)."""
     asked = f"Pertanyaan: {question.strip()}" + (f"\n\n{EXPLAIN}" if decided else "")
     return asked if detector is None else f"{findings_block(detector)}\n\n{asked}"
 
 
-def messages(
-    image, question: str, detector: DetectorOutput | None, decided: bool = False
-) -> list[dict]:
-    """The conversation for the model's own chat template, picture first."""
+def _conversation(image, system: str, text: str) -> list[dict]:
+    """For the model's own chat template, picture first."""
     return [
-        {"role": "system", "content": [{"type": "text", "text": SYSTEM}]},
+        {"role": "system", "content": [{"type": "text", "text": system}]},
         {
             "role": "user",
             "content": [
                 {"type": "image", "image": image},
-                {"type": "text", "text": user_text(question, detector, decided)},
+                {"type": "text", "text": text},
             ],
         },
     ]
+
+
+def messages(
+    image, question: str, detector: DetectorOutput | None, decided: bool = False
+) -> list[dict]:
+    return _conversation(image, SYSTEM, user_text(question, detector, decided))
+
+
+def free_messages(image, question: str, detector: DetectorOutput) -> list[dict]:
+    return _conversation(image, f"{FREE} {FACTS}", free_text(question, detector))
+
+
+def _parts(text: str) -> list[str]:
+    return [p.strip().lower() for p in re.split(r"[.:\n]", text)]
+
+
+def echoes(text: str) -> bool:
+    """The model reads its instruction back instead of answering. ``FACTS`` may be an answer, and
+    so may words from the middle of a sentence: "Itu tidak bisa diketahui dari foto ini"."""
+    said = [p for p in _parts(text) if len(p.split()) >= 5]
+    return any(own.startswith(p) for p in said for own in _parts(FREE))
+
+
+def before_echo(text: str) -> str:
+    """What the model said by itself before it began to read back its instruction."""
+    if not echoes(text):
+        return text
+    own = []
+    for sentence in re.split(r"(?<=[.!?:\n])\s*", text):
+        if echoes(sentence):
+            break
+        own.append(sentence)
+    return " ".join(own)
