@@ -56,6 +56,18 @@ RAD-DINO notices 4 of 5 pneumothoraces and 4 of 6 atelectases there, but only 2 
 
 **Recommended: RAD-DINO alone.** Both together notice 6% more on the large set and 3 more of 313 on the validation pictures, for a second model of 3.5 GB.
 
+### MedGemma's own image reader
+
+MedGemma is in the app anyway, so its image reader was tested in the same way (30 December 2026), with a small classifier of its own on top:
+
+| | Noticed of 3,040, with the weak box | On validation: noticed of 313 | False hints of 7,001 | Time per picture |
+|---|---|---|---|---|
+| RAD-DINO | **1,096** | 120 | 75 | 0.04 s |
+| MedGemma's image reader | 1,048 | 104 | 70 | 0.37 s |
+| Both | 1,166 | 122 | 63 | 0.41 s |
+
+It is better at calcification (39 against 29 of 139) and ILD (44 against 21 of 103), and worse at fibrosis (155 against 213 of 538) and pneumothorax (25 against 34 of 47). **RAD-DINO alone stays in the app:** both together notice 6% more on the large set and 2 more on the validation pictures, and hints would have to wait for MedGemma to load. Not tested: the 4-bit form that the app uses; these numbers come from the full one. Whether MedGemma has seen VinDr-CXR in its training is as unproven as for MedSigLIP.
+
 ## In the app (since 30 December 2026)
 
 - **"Mungkin ada"** is a new answer between "Ditemukan" and "Tidak ditemukan": there is no box, but the classifier suspects the finding. It always carries a warning, says how many such hints were right in the test, and says that nobody knows where. MedGemma is not asked for a reason.

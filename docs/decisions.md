@@ -72,6 +72,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 65 | "Tidak bisa dinilai" keeps its rule from the boxes alone | With hints, 33 of 47 missed pneumothoraces are noticed, so "tidak ditemukan" would be possible for more findings. That is for a doctor to decide |
 | 66 | The models load as soon as the app opens (owner, 30 December 2026): boxes, then classification, then MedGemma | Nobody waits for them later. The cost: about 4 GB of the graphics card is taken while the app is open, also without a question. If it was too full for MedGemma, nothing is said until somebody asks |
 | 67 | MedGemma is stopped as soon as its answer is complete | As published it often writes the same answer twice. That took seconds, and the checker threw the doubled text away and asked again |
+| 68 | MedGemma's own image reader is not used for hints | Alone it notices a little less than RAD-DINO, together only 6% more, and hints would have to wait for MedGemma to load (`second_opinion.md`) |
 
 ## Owner's answers
 
