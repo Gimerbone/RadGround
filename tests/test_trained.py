@@ -61,6 +61,14 @@ def test_only_the_named_pictures_are_learned_from():
     assert np.allclose(before, after)
 
 
+def test_a_feature_that_is_almost_always_zero_cannot_explode():
+    x, y = small_finding(600, 0)
+    x[:, :, 9] = 0
+    x[599, :, 9] = 1  # once
+    head = trained.train(x, y, torch.arange(500), trained.Setting(True, 1e-3, 1.0), 0, (3,))[3]
+    assert np.abs(trained.scores(head, x, torch.arange(600))).max() < 20
+
+
 def test_stored_heads_answer_the_same(tmp_path):
     x, y = small_finding(300, 0)
     everything = torch.arange(300)

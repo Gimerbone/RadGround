@@ -54,17 +54,33 @@ def log_odds(p: np.ndarray) -> np.ndarray:
 
 
 def fitted(x: np.ndarray, sick: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
-    """Logistic regression in which both groups weigh the same."""
-    mean, sd = x.mean(0), x.std(0) + 1e-9
-    z, w = np.c_[(x - mean) / sd, np.ones(len(x))], np.where(sick, 0.5 / sick.sum(), 0)
-    w = np.where(sick, w, 0.5 / (~sick).sum())
+    """Logistic regression in which both groups weigh the same.
+
+    The outermost thousandth on either side is pulled in: a single odd picture, 30 standard
+    deviations away, once turned a good sign into none.
+    """
+    low, high = np.quantile(x, (0.001, 0.999), 0)
+    inside = np.clip(x, low, high)
+    mean, sd = inside.mean(0), inside.std(0) + 1e-9
+
+    def scaled(new: np.ndarray) -> np.ndarray:
+        return np.c_[(np.clip(new, low, high) - mean) / sd, np.ones(len(new))]
+
+    z, w = scaled(x), np.where(sick, 0.5 / sick.sum(), 0.5 / (~sick).sum())
+
+    def loss(b: np.ndarray) -> float:
+        return float(w @ np.logaddexp(0, np.where(sick, -1, 1) * (z @ b)) + 5e-4 * b @ b)
+
     b = np.zeros(z.shape[1])
     for _ in range(30):  # Newton steps, with a light pull to zero
         p = 1 / (1 + np.exp(-z @ b))
         slope = z.T @ (w * (p - sick)) + 1e-3 * b
         curve = (z * (w * p * (1 - p))[:, None]).T @ z + 1e-3 * np.eye(len(b))
-        b -= np.linalg.solve(curve, slope)
-    return lambda new: np.c_[(new - mean) / sd, np.ones(len(new))] @ b
+        step = np.linalg.solve(curve, slope)
+        while loss(b - step) > loss(b) + 1e-12:  # too far
+            step /= 2
+        b -= step
+    return lambda new: scaled(new) @ b
 
 
 @dataclass(frozen=True)

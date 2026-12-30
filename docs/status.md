@@ -58,7 +58,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 
 ## Phase 2: the model that finds the boxes
 
-**Result, 29 December 2026: RT-DETRv2 reaches mAP50 0.348 (95% range 0.318 to 0.398; gate 0.20) and is in the app.** Grounding DINO reached 0.202 on the same pictures. Details, each finding and the weak spots: `comparison.md`. Still never or hardly ever found: atelectasis, pneumothorax, calcification and "other lesion". A ready-made classifier does not solve this (`second_opinion.md`).
+**Result, 29 December 2026: RT-DETRv2 reaches mAP50 0.348 (95% range 0.318 to 0.398; gate 0.20) and is in the app.** Grounding DINO reached 0.202 on the same pictures. Details, each finding and the weak spots: `comparison.md`. Still never or hardly ever found: atelectasis, pneumothorax, calcification and "other lesion". A small classifier on RAD-DINO notices 163 of 536 such missed cases at 1% false alarms (weak boxes: 54). It is tested but not in the app (`second_opinion.md`).
 
 How it came to this:
 

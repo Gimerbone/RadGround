@@ -41,3 +41,12 @@ def test_a_sign_without_meaning_gets_no_weight():
     score = fitted(signs, sick)
     step = score(np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]))
     assert step[1] - step[0] > 10 * abs(step[2] - step[0])
+
+
+def test_a_few_odd_pictures_do_not_spoil_a_sign():
+    sick = np.arange(3000) % 60 == 0
+    sign = RNG.normal(size=3000) + 2 * sick
+    sign[[7, 11]] = 40, -40  # healthy, and far away from everything else
+    score = fitted(sign[:, None], sick)
+    assert auc(score(sign[sick][:, None]), score(sign[~sick][:, None])) > 0.88
+    assert score(np.array([[2.0]]))[0] - score(np.array([[0.0]]))[0] > 1

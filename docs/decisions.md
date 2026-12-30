@@ -62,8 +62,10 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 55 | The headings are "Ditemukan", "Tidak ditemukan" and "Tidak bisa dinilai" | The app never says that something is not there. Below 1 in 5 pictures found, "no box" says nothing: ILD, thickening, consolidation, atelectasis, calcification, pneumothorax, "other lesion" |
 | 56 | Only findings are decided by boxes. Other questions stay with MedGemma and always carry a warning | The boxes know 14 findings. Before, an answer about broken ribs was flagged as if the boxes disagreed |
 | 57 | How often each finding is found is counted on 5,174 pictures that the counting half never saw, not on the 609 validation pictures | Ten times as many, and they chose nothing. The validation pictures made ILD (43% against 16%) and thickening (22% against 15%) look better |
-| 58 | **TorchXRayVision does not go into the app** (the owner had asked for a classifier as second opinion) | It notices less than the box model's own weak boxes for every finding but pneumothorax, and there 96 of 100 alarms are false (`second_opinion.md`) |
+| 58 | The **ready-made** TorchXRayVision does not go into the app | It notices less than the box model's own weak boxes for every finding but pneumothorax (`second_opinion.md`) |
 | 59 | Its 512-pixel weights are never used | Trained on VinDr-CXR, perhaps on our locked test pictures |
+| 60 | A small classifier on top of RAD-DINO or MedSigLIP was tested, both asked for by the owner | Both notice more than twice as many missed findings as weak boxes. The earlier "a classifier adds nothing" was true only for the ready-made one |
+| 61 | Recommended for the app: RAD-DINO alone, hints at 1% false alarms. The owner decides | Nearly as good as both together, faster, smaller, MIT licence. At 5% false alarms most hints for rare findings would be wrong |
 
 ## Owner's answers
 

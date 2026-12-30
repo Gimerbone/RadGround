@@ -138,8 +138,10 @@ def train(
 
 
 def scaled(x: torch.Tensor, mean: torch.Tensor, sd: torch.Tensor) -> torch.Tensor:
+    """Limited, because a feature that is almost always 0 is enormous when it is not."""
     x = x.float()
-    return torch.cat([(x[:, :1] - mean[0]) / sd[0], (x[:, 1:] - mean[1]) / sd[1]], 1)
+    x = torch.cat([(x[:, :1] - mean[0]) / sd[0], (x[:, 1:] - mean[1]) / sd[1]], 1)
+    return x.clamp(-10, 10)
 
 
 @torch.inference_mode()

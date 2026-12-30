@@ -1,53 +1,97 @@
-# A classifier as second opinion: tested on 30 December 2026, not in the app
+# A classifier as second opinion
 
-The owner's idea: a model that only says which findings a whole picture shows might notice what the box model misses. Wanted most for atelectasis, pneumothorax, calcification and "other lesion", which RT-DETRv2 never shows.
+The owner's idea: a model that only says which findings a whole picture shows might notice what the box model misses. Wanted most for atelectasis, pneumothorax, calcification and "other lesion", which RT-DETRv2 never or hardly ever shows. Tested on 30 December 2026. **Not in the app yet, the owner decides.**
 
-**Result: TorchXRayVision adds almost nothing. The box model's own weak boxes, below the limit from which the app shows a box, notice more, and they have a place in the picture.**
-
-## What was tested
-
-- **The classifier:** TorchXRayVision `densenet121-res224-all` (Apache 2.0), [official weights](https://huggingface.co/torchxrayvision/densenet121-res224-all). Trained on NIH, PadChest, CheXpert, MIMIC-CXR, Google, OpenI and RSNA, not on VinDr-CXR. 18 outputs, none for calcification. For "other lesion" its "Lung Lesion" was used, which is not the same thing.
-- **Do not use `resnet50-res512-all`** from the same project. It was trained on VinDr-CXR, perhaps on our locked test pictures too.
-- **Pictures:** 5,174. Each half of RT-DETRv2 looked at the pictures that only the other half trained on. The classifier has seen none of them. `vqa_test` stayed closed.
-- **Question:** of the pictures that have a finding but get no box of it, how many are noticed if 5% of the pictures without the finding may raise a false alarm? Limits were chosen on one half and tested on the other.
+**Result: it works with a good base model that has learned our own findings. RAD-DINO and MedSigLIP notice more than twice as much as the box model's own weak boxes at the same number of false alarms. A ready-made classifier (TorchXRayVision) does not.** The first version of this page had only tested the ready-made one and called the idea useless. That was too early.
 
 ## Numbers
 
-AUC: 0.5 is guessing, 1 is perfect. "Right" is the share of all alarms where the finding is really there.
+Only pictures in which the app shows no box of the finding. "Missed" have the finding, marked by at least two radiologists. "Noticed" is how many of them get a hint when 1% of the pictures without the finding may get a false one. In brackets: how many of all hints are right.
 
-| Finding | Missed pictures | Weak box: AUC, noticed (right) | Classifier: AUC, noticed (right) | Both: AUC, noticed (right) |
-|---|---|---|---|---|
-| Atelectasis | 51 | **0.77, 24** (8%) | 0.55, 1 (0%) | 0.77, 22 (7%) |
-| Calcification | 139 | **0.82, 43** (15%) | no output | |
-| Other lesion | 299 | **0.75, 49** (18%) | 0.59, 26 (11%) | 0.74, 43 (18%) |
-| Pneumothorax | 47 | 0.75, 8 (3%) | **0.83, 11** (4%) | 0.83, 11 (4%) |
-| Consolidation | 99 | 0.92, 56 (19%) | 0.90, 48 (17%) | 0.92, 62 (21%) |
-| ILD | 103 | 0.86, 43 (15%) | 0.62, 19 (7%) | 0.86, 43 (14%) |
-| Infiltration | 159 | 0.90, 88 (28%) | 0.82, 64 (22%) | 0.91, 93 (29%) |
-| Lung opacity | 341 | 0.87, 145 (41%) | 0.82, 129 (39%) | 0.89, 175 (46%) |
-| Nodule/mass | 162 | 0.87, 77 (25%) | 0.72, 42 (16%) | 0.89, 71 (24%) |
-| Pleural effusion | 220 | 0.93, 148 (41%) | 0.82, 101 (31%) | 0.94, 174 (43%) |
-| Pleural thickening | 612 | 0.86, 260 (59%) | 0.77, 196 (52%) | 0.88, 302 (62%) |
-| Pulmonary fibrosis | 538 | 0.85, 221 (54%) | 0.65, 73 (27%) | 0.85, 233 (54%) |
+| Finding | Missed | Weak box | RAD-DINO + box | MedSigLIP + box | All three |
+|---|---|---|---|---|---|
+| **Pneumothorax** | 47 | 2 (3%) | **34 (25%)** | 22 (28%) | 34 (30%) |
+| **Atelectasis** | 51 | 12 (17%) | **29 (34%)** | 24 (26%) | 29 (31%) |
+| **Other lesion** | 299 | 17 (27%) | 71 (60%) | **75 (64%)** | 83 (66%) |
+| **Calcification** | 139 | 23 (24%) | 29 (48%) | **34 (42%)** | 37 (43%) |
+| Aortic enlargement | 157 | 15 (38%) | 48 (65%) | 35 (61%) | 51 (66%) |
+| Cardiomegaly | 113 | 15 (31%) | 32 (39%) | 37 (55%) | 36 (60%) |
+| Consolidation | 99 | 26 (37%) | 47 (46%) | 41 (44%) | 48 (47%) |
+| ILD | 103 | 10 (16%) | 21 (36%) | 39 (38%) | 40 (43%) |
+| Infiltration | 159 | 32 (37%) | 51 (54%) | 69 (57%) | 65 (52%) |
+| Lung opacity | 341 | 43 (49%) | 116 (74%) | 106 (73%) | 124 (74%) |
+| Nodule/mass | 162 | 25 (34%) | 50 (50%) | 44 (49%) | 47 (51%) |
+| Pleural effusion | 220 | 62 (60%) | 148 (77%) | 132 (74%) | 154 (75%) |
+| Pleural thickening | 612 | 90 (72%) | 207 (85%) | 193 (82%) | 195 (85%) |
+| Pulmonary fibrosis | 538 | 72 (65%) | 213 (82%) | 156 (77%) | 219 (84%) |
+| **All** | 3,040 | 444 (15% of them) | **1,096 (36%)** | 1,007 (33%) | 1,162 (38%) |
 
-- **It is better only for pneumothorax,** by 3 pictures of 47, and 96 of 100 alarms would be false.
-- Together with the weak boxes it helps a little for effusion, opacity and thickening. That is not worth a third model whose outputs mean slightly different things.
-- It is not a bad model: over all pictures its AUC is 0.91 for a large heart and 0.89 for effusion. Our box model has seen this kind of picture in training and it has not.
+Check on the 609 validation pictures, which decided nothing about the classifiers. 313 findings are missed there, and about 7,000 times a finding is rightly absent:
 
-## What follows
+| | Noticed of 313 | False hints of 7,001 | Mean AUC, all pictures |
+|---|---|---|---|
+| RAD-DINO + box | 120 | 75 | 0.935 |
+| MedSigLIP + box | 97 | 54 | 0.946 |
+| All three | 123 | 69 | |
 
-- The classifier stays out of the app. The code stays in `src/cxr/classifier` so that this can be repeated.
-- **Weak boxes could be shown as "mungkin ada"** when a doctor asks about a finding that has no clear box. Not built, the owner decides. For atelectasis it would notice about half of the missed pictures, but only 8 of 100 such hints would be right, because the finding is so rare. For fibrosis or thickening more than half would be right.
-- A better box model for the four findings needs more pictures of them, or training that shows them more often (`continue.md`).
+RAD-DINO notices 4 of 5 pneumothoraces and 4 of 6 atelectases there, but only 2 of 15 calcifications (MedSigLIP 5).
+
+## Does it really see the finding?
+
+- Every classifier trained on one half of 5,174 pictures and was tested on the other half, like the box model. Its settings were chosen inside the training half.
+- **No picture was known before:** none of our 6,394 pictures is in RAD-DINO's published list of 882,775 training pictures, and its authors use VinDr-CXR as an outside test. Google's report and model card for MedSigLIP do not name VinDr-CXR, but mention licensed data without naming it, so there it is likely and not proven.
+- **Not only "this picture is abnormal":** against abnormal pictures without the finding, the AUC falls only a little (pneumothorax 0.96 to 0.95, atelectasis 0.91 to 0.90 with RAD-DINO).
+- **Hardly any look-alikes:** without the fifth of the cases that look most like a picture of the other half, RAD-DINO's AUC stays within 0.01, only atelectasis falls from 0.91 to 0.88. VinDr-CXR has no patient numbers, so the same person in both halves cannot be ruled out. That is true for the box model too.
+- **Not tested:** whether the classifier looks at the finding or at something that goes with it, such as a tube beside a pneumothorax. It gives no place, so a doctor has to look.
+- 47 pneumothoraces and 51 atelectases are few. The AUC gain of RAD-DINO is clear for both (95% range +0.13 to +0.28 and +0.07 to +0.21), the exact counts are not.
+
+## Which one
+
+| | RAD-DINO | MedSigLIP 448 |
+|---|---|---|
+| Time per picture on the RTX 3050 | 0.04 s | 0.13 s |
+| Graphics memory | 0.4 GB | 1.0 GB |
+| Licence | MIT | Google's Health AI Developer Foundations terms |
+| Better at | Pneumothorax, atelectasis, fibrosis, effusion | Calcification, ILD, infiltration |
+
+**Recommended: RAD-DINO alone.** Both together notice 6% more on the large set and 3 more of 313 on the validation pictures, for a second model of 3.5 GB.
+
+## In the app, if the owner wants it
+
+- A new answer between "Ditemukan" and "Tidak ditemukan": **"Mungkin ada"**, only for the finding that was asked about, with the share of such hints that are right.
+- It never draws a box and never turns a box into "tidak ada".
+- "Tidak bisa dinilai" stays for findings without a box and without a hint, because most missed calcifications and other lesions still get no hint.
+
+## TorchXRayVision
+
+- **Ready-made** (`densenet121-res224-all`, its own 18 answers): at 5% false alarms it noticed 1 of 51 atelectases, 11 of 47 pneumothoraces and 26 of 299 other lesions, against 24, 8 and 49 for weak boxes. It has no answer for calcification.
+- **With our findings learned on top**, the same way as the other two: mean AUC 0.88 on the validation pictures and 703 of 3,040 noticed together with the box (23%). So learning our findings helps, and the better base model helps more.
+- **Do not use its `resnet50-res512-all`.** It was trained on VinDr-CXR, perhaps on our locked test pictures too.
+
+## How the classifiers were trained
+
+- The base model stays as published. It turns each picture into one vector for the whole and 16 x 16 vectors for its parts (`cxr.classifier.encoders`). The whole picture goes in, with black borders for RAD-DINO, because its usual square cut would remove more than 10% of two thirds of our pictures.
+- A small network on top learns the 14 findings. For each finding it looks for the parts that matter (`cxr.classifier.trained`). This did better than judging only the picture as a whole for all of them.
+- Limits for hints are chosen on one half and tested on the other. For the validation pictures they come from all 5,174 (`cxr.classifier.second_opinion`).
 
 ## Repeat it
 
-The weights go to `data/classifier/download/model.pt` (28,382,008 bytes, SHA-256 in `xrv.py`). They are a pickled model, so `xrv.py` takes only the numbers out and runs none of the code inside.
+RAD-DINO goes to `data/classifier/rad-dino` (revision `110cbc18`), MedSigLIP to `data/classifier/medsiglip-448` (revision `9cea28a1`, its terms have to be accepted on Hugging Face), TorchXRayVision to `data/classifier/download/model.pt` (SHA-256 in `xrv.py`, which takes only the numbers out of the file and runs none of its code).
 
 ```powershell
 uv run --group train python -m cxr.detector.other_half rtdetr-fold0 rtdetr-fold1
 ```
 
 ```powershell
-uv run --group train python -m cxr.classifier.second_opinion rtdetr-fold0 rtdetr-fold1
+uv run --group train python -m cxr.classifier.encoders rad-dino
 ```
+
+```powershell
+uv run --group train python -m cxr.classifier.trained rad-dino
+```
+
+```powershell
+uv run --group train python -m cxr.classifier.second_opinion rtdetr-fold0 rtdetr-fold1 --classifier rad-dino --alarms 0.01
+```
+
+Add `--validation` to the last one for the check on `vqa_val`.

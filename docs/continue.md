@@ -20,7 +20,7 @@ Last update: 30 December 2026.
 3. Answered on 29 December: a detector is approved as well, and it won the comparison.
 4. Try the app with real X-rays: drag a DICOM and a folder in from Explorer, check that the patient's right is on the left of the screen, move a box, save, reopen.
 5. A doctor sets the priorities in the app ("Atur prioritas") and reads the Indonesian wording.
-6. Whether weak boxes should appear as "mungkin ada" when a doctor asks about a finding without a clear box (`second_opinion.md`).
+6. Whether the RAD-DINO classifier goes into the app as "Mungkin ada" (`second_opinion.md`).
 
 ## Next steps
 
