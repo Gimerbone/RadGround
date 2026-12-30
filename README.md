@@ -62,17 +62,24 @@ RadGround is a desktop app for frontal chest X-rays. It marks findings with boxe
 
 ## Install and run
 
-Needs [uv](https://docs.astral.sh/uv/), [Node](https://nodejs.org/) 22.12 or later, [Rust](https://rustup.rs/) and the Visual Studio C++ Build Tools. WebView2 is already part of Windows 11.
+Needs Windows 11, [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/). There is no installer: the app uses the Python part in this folder.
 
 ```powershell
+git clone https://github.com/Gimerbone/RadGround.git
+cd RadGround
 uv sync
+```
+
+Then download `RadGround.exe` from the [latest release](https://github.com/Gimerbone/RadGround/releases/latest), put it into the `RadGround` folder and open it. It has to stay in that folder, or `CXR_HOME` has to name the folder. The app is not signed, so Windows may warn before the first start.
+
+To build the app yourself, install [Node](https://nodejs.org/) 22.12 or later, [Rust](https://rustup.rs/) and the Visual Studio C++ Build Tools as well:
+
+```powershell
 cd app
 npm ci
 npm run tauri build -- --no-bundle
 .\src-tauri\target\release\cxr-app.exe
 ```
-
-There is no installer yet. The app uses the Python environment of this folder, so keep the folder where it was built, or set `CXR_HOME` to it.
 
 **The models are not in this repository.** Without them the app opens, edits and saves, but finds and answers nothing. How to add and switch them: [docs/models.md](docs/models.md). MedGemma needs its terms accepted on [Hugging Face](https://huggingface.co/google/medgemma-1.5-4b-it).
 

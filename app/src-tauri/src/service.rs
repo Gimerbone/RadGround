@@ -51,12 +51,20 @@ impl Drop for Service {
     }
 }
 
-/// `CXR_HOME`, else the repository this app was built in.
+/// `CXR_HOME`, else the repository that this app lies in, else the one it was built in. A
+/// downloaded app was built on another computer, so it only has to lie somewhere in a clone.
 fn home() -> PathBuf {
     match std::env::var_os("CXR_HOME") {
         Some(home) if !home.is_empty() => home.into(),
-        _ => Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."),
+        _ => std::env::current_exe()
+            .ok()
+            .and_then(|app| repository_around(&app))
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
     }
+}
+
+fn repository_around(file: &Path) -> Option<PathBuf> {
+    file.ancestors().skip(1).find(|folder| folder.join("src/cxr/api").is_dir()).map(Path::to_path_buf)
 }
 
 pub fn command() -> Command {
@@ -175,6 +183,15 @@ mod tests {
             assert!(Instant::now() < end, "still running after stdin closed");
             thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn finds_the_repository_it_lies_in() {
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+        for place in ["RadGround.exe", "release/RadGround.exe", "app/src-tauri/target/release/cxr-app.exe"] {
+            assert_eq!(repository_around(&repository.join(place)).as_ref(), Some(&repository));
+        }
+        assert_eq!(repository_around(&repository.parent().unwrap().join("RadGround.exe")), None);
     }
 
     #[test]

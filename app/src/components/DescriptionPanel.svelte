@@ -40,7 +40,7 @@
       <div class="possible">
         <Icon name="warn" />
         <div>
-          <p><b>Kemungkinan {hint.label}.</b> Gambaran foto dapat sesuai dengan temuan ini, tetapi lokasinya belum dapat ditunjukkan.</p>
+          <p><b>Kemungkinan {hint.label}.</b> Gambaran foto dapat sesuai dengan temuan ini, tetapi lokasinya belum dapat ditandai dengan kotak.</p>
           <p class="soft">{worthText(hint)}</p>
         </div>
       </div>

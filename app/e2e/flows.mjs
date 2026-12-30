@@ -636,6 +636,17 @@ export const flows = {
       check('without the old warning', !text.includes('belum diuji'), text);
       await shot(page, `8${number + 1}-cdc-answer`);
     }
+    // The owner's questions about a hint without a box.
+    for (const [number, question] of ['mengapa ada kemungkinan Pulmonary fibrosis', 'dimana adanya kemungkinan Pulmonary fibrosis'].entries()) {
+      await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
+      await page.keyboard.press('Enter');
+      const answer = page.locator('.answer', { hasText: question });
+      await answer.waitFor({ timeout: 90000 });
+      const text = await answer.innerText();
+      console.log('       ', text.replace(/\s+/g, ' '));
+      check(question, text.includes('Mungkin ada') && text.includes('Pada foto ini') && text.includes('adalah kesan AI'), text);
+      await shot(page, `8${number + 3}-cdc-hint`);
+    }
     await stop();
   },
 
@@ -653,7 +664,7 @@ export const flows = {
     const answers = [
       ['Apakah ada efusi pleura?', 'Ditemukan'],
       ['Apakah ada pembesaran jantung?', 'Ditemukan'],
-      ['Apakah ada atelektasis?', 'Mungkin ada', 'lokasinya belum dapat ditunjukkan'],
+      ['Apakah ada atelektasis?', 'Mungkin ada', 'lokasinya belum dapat ditandai dengan kotak'],
       ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Mohon dikonfirmasi pada foto'],
       ['Apakah ada fibrosis paru?', 'Tidak ditemukan'],
       ['Organ apa yang ada di bagian tengah dada?', 'Jawaban AI'],

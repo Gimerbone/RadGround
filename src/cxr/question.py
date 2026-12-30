@@ -98,6 +98,13 @@ _KNOWLEDGE = _words(
     r"|membedakan|cara|pencegahan|mencegah|menular|why|causes?|caused|symptoms?|means?|meaning"
     r"|differences?|risks?|what\s+is\s+(?:an?\s+)?(?=\w+\s*\?*$)"
 )
+# "Mengapa ada kemungkinan fibrosis?" is about this photo, "mengapa fibrosis terjadi?" is not.
+_WHY_HERE = re.compile(
+    r"\b(?:mengapa|kenapa|why)\b.*\b(?:kemungkinan|di?duga|dugaan|dicurigai|curiga|kecurigaan"
+    r"|ditemukan|terdeteksi|ditandai|disebut|dikatakan|foto\s+ini|pasien\s+ini|suspected|possible"
+    r"|likely|this\s+(?:image|photo|patient|x-ray))\b",
+    re.IGNORECASE,
+)
 _ADVICE = _words(
     r"gawat|kegawatan|darurat|urgen\w*|segera|parah|keparahan|(?:ber)?bahaya(?:nya)?|prioritas"
     r"|obat\w*|(?:peng|meng|di)obat\w*|terapi(?:nya)?|(?:di)?operasi|(?:di)?rawat|perawatan|tindakan"
@@ -164,7 +171,7 @@ def _known(word: str) -> bool:
 
 def read(question: str) -> Question:
     side, height = _only(_SIDES, question), _only(_HEIGHTS, question)
-    knowledge = bool(_KNOWLEDGE.search(question))
+    knowledge = bool(_KNOWLEDGE.search(question)) and not _WHY_HERE.search(question)
     advice = bool(_ADVICE.search(question))
     named = mentioned_findings(question)
     named |= {label for label, pattern in _ALSO_CALLED if pattern.search(question)}

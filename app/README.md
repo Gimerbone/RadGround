@@ -66,7 +66,7 @@ npm run tauri dev                    # desktop window, reloads on changes
 npm run tauri build -- --no-bundle   # src-tauri\target\release\cxr-app.exe
 ```
 
-The app looks for the repo (`.venv` and `src/cxr`) in `CXR_HOME`, else where it was built.
+The app looks for the repo (`.venv` and `src/cxr`) in `CXR_HOME`, else in the folders above the app itself, else where it was built.
 
 `npm run dev` serves only the page, at http://127.0.0.1:1420. Start a service by hand
 (`python -m cxr.api`, with `CXR_TOKEN` set) and enter its address under Pengaturan, "Untuk pengembang".

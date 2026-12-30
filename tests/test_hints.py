@@ -6,10 +6,12 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from cxr.checker import respond
+from cxr.checker import SIGNS, respond
 from cxr.contracts import Classification, build_classification, build_detector_output
 from cxr.decision import ANY, decide
 from cxr.labels import FINDINGS
+from cxr.question import read
+from cxr.vlm.prompt import LOOK, LOOK_BEGINS, free_beginning, free_messages
 
 RIGHT = (50, 700, 300, 900)
 DET = build_detector_output("x", 1000, 1000, [("Pleural effusion", 0.9, RIGHT)])
@@ -50,7 +52,7 @@ def test_a_hint_makes_a_no_into_a_maybe():
     with_hint = decide(question, EMPTY, HITS, classes(Pneumothorax=0.3))
     assert with_hint.verdict == "possible" and with_hint.answer.temuan_id == []
     assert with_hint.says == [
-        "Ada kemungkinan Pneumothorax, tetapi lokasinya belum dapat ditunjukkan."
+        "Ada kemungkinan Pneumothorax, tetapi lokasinya belum dapat ditandai dengan kotak."
     ]
     # How often boxes find it no longer matters.
     assert with_hint.note == (
@@ -79,23 +81,86 @@ def test_a_box_stays_a_yes_and_the_hint_comes_on_top():
 
 def test_a_hint_knows_no_side():
     d = decide("Apakah ada pneumotoraks di kiri?", EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert "belum dapat ditunjukkan" in d.answer.jawaban and "kiri" not in d.answer.jawaban
+    assert "belum dapat ditandai" in d.answer.jawaban and "kiri" not in d.answer.jawaban
     # The box is on the other side, so the classifier has nothing to add.
     d = decide("Apakah ada efusi pleura di kiri?", DET, HITS, classes(DET, Pleural_effusion=0.9))
     assert d.answer.status == "tidak_ada" and d.hints == []
 
 
-def test_medgemma_does_not_hear_of_a_mere_suspicion():
+FIBROSIS = classes(Pulmonary_fibrosis=0.3)
+SEEN = "Pada foto ini, terlihat garis retikuler di zona atas paru kanan."
+
+
+def explained(question, *said, seen=()):
+    asked = []
+
+    def generate(attempt, decided):
+        asked.append(decided)
+        return said[min(attempt, len(said) - 1)]
+
+    return respond(generate, EMPTY, question, HITS, FIBROSIS, seen=seen), asked
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "mengapa ada kemungkinan Pulmonary fibrosis",
+        "dimana adanya kemungkinan Pulmonary fibrosis",
+        "Apakah ada fibrosis paru?",
+        "Kenapa pasien ini diduga fibrosis paru?",
+    ],
+)
+def test_medgemma_explains_what_is_only_suspected(question):
+    """The owner's questions of 30 December 2026. The answer was the suspicion once more."""
+    r, asked = explained(question, SEEN)
+    assert (r.verdict, r.warn, r.boxes, asked) == ("possible", True, [], [None])
+    assert r.text == (
+        "Ada kemungkinan Pulmonary fibrosis, tetapi lokasinya belum dapat ditandai dengan kotak. "
+        + SEEN
+    )
+    assert r.note.startswith("Saat diuji, dugaan serupa benar") and r.note.endswith(SIGNS)
+    assert r.note.count("Mohon dikonfirmasi") == 1
+    system, user = free_messages(None, question, EMPTY, (), {"Pulmonary fibrosis", "ILD"})
+    text = user["content"][-1]["text"]
+    assert system["content"][0]["text"] == LOOK and free_beginning(question) == LOOK_BEGINS
+    assert "menduga Pulmonary fibrosis dari" in text and "ILD" not in text
+    assert text.endswith("Bila tanda itu tidak terlihat, katakan.")
+
+
+def test_it_may_see_no_sign_of_it():
+    none = "Pada foto ini, tidak terlihat tanda fibrosis yang jelas."
+    question = "Di mana fibrosis parunya?"
+    assert explained(question, none)[0].text.endswith(none)
+    # Not when the description on the screen does see one, and then on the same side.
+    left = "Tampak fibrosis paru di sisi kiri."
+    r, asked = explained(question, none, SEEN, seen=[left])
+    assert len(asked) == 2 and r.text.endswith(left) and "kanan" not in r.text
+    fits = "Pada foto ini, terlihat garis retikuler di paru kiri."
+    assert explained(question, f"{none} {fits}", seen=[left])[0].text.endswith(f"kotak. {fits}")
+    # Nothing here can rule out a pneumothorax, so then only the suspicion is said.
+    r = respond(
+        lambda *_: "Pada foto ini, tidak terlihat pneumotoraks.",
+        EMPTY,
+        "Apakah ada pneumotoraks?",
+        HITS,
+        classes(Pneumothorax=0.3),
+    )
+    assert r.text.endswith("dengan kotak.") and r.note.endswith("Mohon dikonfirmasi pada foto.")
+
+
+def test_why_in_general_is_still_a_question_about_medicine():
+    for question in ("Mengapa fibrosis paru terjadi?", "Apa penyebab fibrosis paru?"):
+        assert read(question).general_knowledge
+    assert read("Mengapa ada kemungkinan pneumonia?").doubt == "look"
+
+
+def test_medgemma_does_not_hear_of_a_mere_suspicion_next_to_a_box():
     heard = []
 
     def generate(attempt, decided):
         heard.append(decided)
         why = {"status": "ada", "jawaban": "-", "alasan": "Sudut tumpul.", "temuan_id": []}
         return json.dumps(why)
-
-    r = respond(generate, EMPTY, "Apakah ada pneumotoraks?", HITS, classes(Pneumothorax=0.3))
-    assert heard == [] and (r.verdict, r.warn) == ("possible", True)
-    assert r.boxes == [] and "Sudut" not in r.text and "Pneumothorax" in r.text
 
     r = respond(generate, DET, OPEN, HITS, classes(DET, Pneumothorax=0.3))
     assert "Pneumothorax" not in heard[0].jawaban and "Pneumothorax" in r.text

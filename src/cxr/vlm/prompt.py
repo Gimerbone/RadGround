@@ -60,6 +60,13 @@ LOOK = (
     f"{READER} Lihat sendiri fotonya. Jawab dalam bahasa Indonesia, paling banyak tiga kalimat, "
     "dengan istilah laporan radiologi."
 )
+# The classifier scores the whole photo and cannot say why or where. MedGemma looks for signs that
+# would fit, and may answer that it sees none.
+SIGNS = (
+    "Pemeriksaan lain menduga {names} dari keseluruhan foto, tanpa menunjukkan letaknya, dan "
+    "dugaan itu bisa salah.\n\nPertanyaan: Tanda apa pada foto ini yang dapat sesuai dengan "
+    "{names}, dan di sisi serta zona mana letaknya? Bila tanda itu tidak terlihat, katakan."
+)
 # Begun like this it says first what it sees. Left alone it began with "Tidak ada pneumonia" and
 # then described one, or answered an Indonesian question in English.
 LOOK_BEGINS = "Pada foto ini"
@@ -209,8 +216,14 @@ def free_messages(
     about: Sequence[Finding] = (),
     suspected: Collection[str] = (),
 ) -> list[dict]:
-    """``about``: boxes that the question points to. ``suspected``: findings without a box."""
-    if not about and read(question).doubt == "look":
+    """``about``: boxes that the question points to. ``suspected``: findings without a box. A
+    question for the boxes only comes here to have such a suspicion explained."""
+    asked = read(question)
+    if not about and asked.for_boxes:
+        names = sorted(n for n in suspected if not asked.labels or n in asked.labels)
+        text = f"{_given(detector, ())} {SIGNS.format(names=' dan '.join(names))}"
+        return _conversation([image], LOOK, text)
+    if not about and asked.doubt == "look":
         text = f"{_given(detector, suspected)}\n\nPertanyaan: {question.strip()}"
         return _conversation([image], LOOK, text)
     text = free_text(question, detector, about)
@@ -218,7 +231,8 @@ def free_messages(
 
 
 def free_beginning(question: str, about: Sequence[Finding] = ()) -> str:
-    return LOOK_BEGINS if not about and read(question).doubt == "look" else ""
+    asked = read(question)
+    return LOOK_BEGINS if not about and (asked.for_boxes or asked.doubt == "look") else ""
 
 
 def description_messages(

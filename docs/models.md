@@ -81,7 +81,7 @@ What the app does with a question (`cxr/question.py` sorts it, then `cxr/decisio
 | Question | Heading | Text | MedGemma |
 |---|---|---|---|
 | About one of the 14 findings, or about findings in general, with a box | Ditemukan | Written by code from the boxes: finding, side, zone | Adds a reason |
-| Without a box, but the classifier suspects it (`second_opinion.md`) | Mungkin ada, with a warning | How many such hints were right in the test. Nobody knows where | Is not asked |
+| Without a box, but the classifier suspects it (`second_opinion.md`) | Mungkin ada, with a warning | How many such hints were right in the test. No box shows where | Asked about that finding ("di mana", "mengapa"), it looks for signs that would fit, as an impression |
 | Without both | Tidak ditemukan | Plus how often such a finding is missed | Adds a description |
 | Without both, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | Finding nothing says nothing here | Is not asked: its reason would sound like an answer |
 | About boxes the doctor points to | Tentang kotak 3 | What the box is, where, and how often such boxes were right | Explains it |

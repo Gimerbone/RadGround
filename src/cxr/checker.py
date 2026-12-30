@@ -28,7 +28,7 @@ from cxr.contracts import (
     parse_free_answer,
     parse_vlm_answer,
 )
-from cxr.decision import Decision, Hits, Verdict, decide, rules_out
+from cxr.decision import CONFIRM, Decision, Hits, Verdict, decide, rules_out
 from cxr.labels import mentioned_findings, starts_with_finding, without_findings
 from cxr.pointing import asks_if_right, describe
 from cxr.question import ILLNESS, Question, read
@@ -38,6 +38,7 @@ DISCLAIMER = "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokte
 GENERAL = "Ini jawaban umum dari AI dan bisa salah."
 ABOUT_BOX = "Penjelasan AI bisa salah."
 IMPRESSION = "Ini kesan AI dari foto. Mohon dikonfirmasi pada foto dan data klinis pasien."
+SIGNS = "Tanda dan letaknya adalah kesan AI. Mohon dikonfirmasi pada foto dan data klinis pasien."
 UNCONFIRMED = "AI tidak bisa memastikan apakah kotaknya benar, jadi periksa sendiri fotonya."
 ADVICE = "Kegawatan, pengobatan, dan pemeriksaan lanjutan adalah keputusan dokter."
 
@@ -312,6 +313,35 @@ def _named_by(seen: Sequence[str], decision: Decision, question: Question) -> li
     ]
 
 
+def _signs(
+    generate: Callable[[int], str],
+    detector: DetectorOutput,
+    suspected: frozenset[str],
+    named: Sequence[str],
+    max_tries: int,
+) -> list[str]:
+    """What MedGemma sees that could fit a suspicion of the classifier. It may say that it sees
+    nothing of the kind, unless the description on the screen (``named``) does see it. It may not
+    put it on the other side than the description either."""
+    described = suspected & claimed_findings(" ".join(named))
+    sides = {side for side in ("kanan", "kiri") if re.search(rf"\b{side}\b", " ".join(named))}
+    for attempt in range(max_tries):
+        said = []
+        for sentence in _SENTENCE.split(parse_free_answer(generate(attempt)) or ""):
+            plain = in_plain_words(without_dark(sentence))
+            if not plain or plain.endswith("?") or _LIST.search(plain) or _URGENT.search(plain):
+                continue
+            if _BLACK_WHITE.search(plain) or not suits(plain, detector, frozenset()):
+                continue
+            if described and NEGATION.search(plain):  # "tidak terlihat tanda tersebut"
+                continue
+            if not (sides and contradicted(("kanan", "kiri"), plain, sides)):
+                said.append(plain)
+        if said:
+            return list(dict.fromkeys(said))
+    return []
+
+
 def _decided(decision: Decision, more: list[str]) -> CheckedAnswer:
     first, *rest = decision.says
     return CheckedAnswer(
@@ -336,9 +366,10 @@ def respond(
     """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason, with
     ``None`` it answers freely. ``about``: the boxes that the question points to.
 
-    Without a valid reason the verdict still stands. When there is neither a box nor a "no",
-    MedGemma is not asked: its reason would sound like an answer. Nor does it hear about what only
-    the classifier suspects, because it should describe what is in the boxes.
+    Without a valid reason the verdict still stands. When the boxes cannot judge, MedGemma is not
+    asked: its reason would sound like an answer. Asked about a finding that only the classifier
+    suspects, it looks for signs that would fit. It does not hear of such a suspicion when there is
+    a box, because then it should describe what is in the box.
 
     ``seen``: the sentences of the description on the screen (``cxr.description``). When they name
     what is asked for, the answer must not say that nothing was found.
@@ -361,7 +392,15 @@ def respond(
             about,
             suspicions(classes),
         )
-    if not decision.boxes and (named := _named_by(seen, decision, read(question))):
+    named = [] if decision.boxes else _named_by(seen, decision, read(question))
+    if decision.verdict == "possible" and decision.asked:
+        found = frozenset(h.label for h in decision.hints)
+        signs = _signs(lambda n: generate(n, None), detector, found, named, max_tries)
+        if signs := signs or named:
+            note = decision.note.removesuffix(CONFIRM) + SIGNS
+            checked = _decided(decision, signs)
+            return checked.model_copy(update={"note": note})
+    if named:
         says = decision.says if decision.hints else []
         note = decision.note if decision.hints else IMPRESSION
         return CheckedAnswer(

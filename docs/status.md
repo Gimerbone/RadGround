@@ -47,7 +47,7 @@ Images where at least 2 of 3 radiologists marked the finding:
 ## Desktop app (main focus since 27 December 2026)
 
 - **Works:** opening DICOM, PNG and JPEG; DICOM details in a closed side panel; drawing, moving, resizing and renaming boxes; undo; saving drafts and finished reviews next to the AI's untouched version.
-- **Run it:** `release/RadGround.exe` (not in Git; built with `npm run tauri build -- --no-bundle` in `app/`). It starts the Python service itself.
+- **Run it:** `release/RadGround.exe` (not in Git; built with `uv run python scripts/build_release.py`, and on GitHub under Releases since 1.0.0). It starts the Python service itself.
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
 - **Home screen** (asked for on 29 December): recently opened files, the files of a chosen folder, and a search bar. Checked with the real Windows dialogs and across a restart.
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.

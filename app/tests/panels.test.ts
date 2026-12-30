@@ -163,7 +163,7 @@ describe('classification of the whole picture', () => {
 
   it('a suspicion is said above the list, with what it is worth', () => {
     const text = read(findings(classified()));
-    expect(text).toMatch(/Kemungkinan Atelectasis\. .*lokasinya belum dapat ditunjukkan\. .*Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto\./);
+    expect(text).toMatch(/Kemungkinan Atelectasis\. .*lokasinya belum dapat ditandai dengan kotak\. .*Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto\./);
   });
 
   it('never says "nothing found" next to a suspicion, or before everything was looked at', () => {

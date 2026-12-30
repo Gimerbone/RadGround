@@ -8,7 +8,7 @@
  * A story by its name:    node e2e/run.mjs app 'the real models'
  * That one needs the stored models and the graphics card, so it only runs when asked for.
  *
- * Both kinds can run at the same time.
+ * Both kinds can run at the same time. E2E_APP names another app to drive, such as release/RadGround.exe.
  *
  * Needs uv, Edge, and a finished `npm run build`. Everything it writes goes to e2e/work.
  */
@@ -32,7 +32,7 @@ const WEBVIEW = path(`${WORK}/webview`);
 const APP_DATA = path(`${WORK}/appdata`);
 const SHOTS = path(`${WORK}/shots`);
 const PYTHON = `${HOME}/.venv/Scripts/python.exe`;
-const APP = path('../src-tauri/target/release/cxr-app.exe');
+const APP = process.env.E2E_APP ?? path('../src-tauri/target/release/cxr-app.exe');
 const NO_GPU = '--disable-gpu';
 
 function run(command, ...args) {

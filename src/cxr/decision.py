@@ -30,6 +30,7 @@ JUDGES = 0.2  # with a box on fewer of the pictures that have the finding, "no b
 # finding or region -> (pictures with such a box, pictures with such a finding)
 Hits = Mapping[str, Sequence[int]]
 Verdict = Literal["found", "possible", "not_found", "cannot_judge"]
+CONFIRM = "Mohon dikonfirmasi pada foto."
 _STATUS = {"found": "ada", "not_found": "tidak_ada"}
 
 
@@ -154,7 +155,7 @@ def decide(
         names = _join([c.label for c in hints])
         says.append(
             f"Ada kemungkinan {names}{' juga' if boxes else ''}, "
-            "tetapi lokasinya belum dapat ditunjukkan."
+            "tetapi lokasinya belum dapat ditandai dengan kotak."
         )
     if ANY in absent:
         says.append(f"AI tidak menemukan kelainan{where or ' pada foto ini'}.")
@@ -178,5 +179,5 @@ def decide(
     )
     notes = [_worth(hints) if hints else "", _missed(hits, missing)]
     if verdict in ("possible", "cannot_judge"):
-        notes.append("Mohon dikonfirmasi pada foto.")
+        notes.append(CONFIRM)
     return Decision(verdict, says, " ".join(filter(None, notes)), boxes, asked, hints)

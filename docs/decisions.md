@@ -95,6 +95,7 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 88 | A description of the photo in four parts, written by MedGemma as soon as the boxes are there (owner, 30 December 2026) | It gives way to every other request, so nobody waits for it. It may name what no box shows, which changes 77 for this text only, although that is mostly wrong (`models.md`): it stands under "Deskripsi foto" with a line that it can be wrong, and never becomes a finding or part of a saved review |
 | 89 | MedGemma is told which side of the picture is which side of the patient, and every such answer begins with "Pada foto ini" | Told only that "kiri" means the patient's left, it put the pneumonia of the CDC photo on the right. Left to begin by itself it said "Tidak ada pneumonia" and then described one |
 | 90 | The README shows a real X-ray: PHIL #5800, CDC/ Dr. Thomas Hooten, public domain | The CDC's page says that it is free of copyright restrictions and asks for the credit. It names early pneumonia of the left lower lobe and nothing else, so nobody here knows whether the hint at fibrosis is right |
+| 91 | Version 1.0.0 is a GitHub release with `RadGround.exe` alone (owner, 30 December 2026). The app now also looks for its Python part in the folders above itself | A downloaded app knows only the folder of the computer it was built on. The models are not in the release: they learned from VinDr-CXR, or have terms that each user has to accept |
 
 ## Owner's answers
 

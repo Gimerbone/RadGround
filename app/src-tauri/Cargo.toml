@@ -1,6 +1,6 @@
 [package]
 name = "cxr-app"
-version = "0.2.0"
+version = "1.0.0"
 edition = "2024"
 # Edition 2024 makes cargo pick only dependency versions that this compiler can build.
 rust-version = "1.96"

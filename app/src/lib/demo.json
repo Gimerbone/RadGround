@@ -470,7 +470,7 @@
     },
     "checked": {
      "verdict": "found",
-     "text": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Bayangan bulat itu tampak berbatas tegas. Ada kemungkinan Atelectasis juga, tetapi lokasinya belum dapat ditunjukkan.",
+     "text": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Bayangan bulat itu tampak berbatas tegas. Ada kemungkinan Atelectasis juga, tetapi lokasinya belum dapat ditandai dengan kotak.",
      "note": "Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto.",
      "warn": false,
      "boxes": [
@@ -572,7 +572,7 @@
     },
     "checked": {
      "verdict": "possible",
-     "text": "[Demo] Ada kemungkinan Atelectasis, tetapi lokasinya belum dapat ditunjukkan.",
+     "text": "[Demo] Ada kemungkinan Atelectasis, tetapi lokasinya belum dapat ditandai dengan kotak.",
      "note": "Saat diuji, dugaan serupa benar pada sekitar 32 dari 100 foto. Mohon dikonfirmasi pada foto.",
      "warn": true,
      "boxes": [],
