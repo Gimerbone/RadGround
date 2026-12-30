@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from cxr.checker import ADVICE, GENERAL, NOT_CHECKED, respond
@@ -215,3 +218,41 @@ def test_medgemma_gets_no_coordinates_for_a_free_answer():
     assert "Pleural effusion (sisi kanan, zona bawah)" in text and "kotak" not in text
     assert "0.9" not in text and "English" not in text
     assert free_text("What organ is this?", DET).endswith("Answer in English.")
+
+
+def test_general_knowledge_is_asked_without_the_photo():
+    text = free_text("Apa saja penyebab efusi pleura?", DET)
+    assert "pengetahuan umum" in text and "Temuan detektor" not in text and "Fakta" not in text
+    assert "Fakta: pada konsolidasi" in free_text("Apa beda atelektasis dan konsolidasi?", DET)
+    assert "3 cm" not in free_text("Apa penyebab nodul?", DET)
+    assert "Temuan detektor" in free_text("Apa penyebab efusi pada pasien ini?", DET)
+    assert "Temuan detektor" in free_text(ORGAN, DET)
+
+
+def test_a_piece_of_a_list_is_not_an_answer():
+    question = "Apa saja penyebab atelektasis?"
+    good = "Lendir dan tumor dapat menyumbat."
+    r, tries = free(question, "Penyebabnya: 1. Tumor 2. Lendir 3.", good)
+    assert (r.text, tries) == (good, 2)
+    size = "\u0130nfiltrat berukuran di bawah 3 cm."
+    assert free("Apa itu infiltrat?", size)[0].text == size.replace("\u0130", "I")
+
+
+def test_the_questions_that_the_app_suggests_reach_the_right_place():
+    words = json.loads(Path("app/src/lib/suggestions.json").read_text(encoding="utf-8"))
+    assert set(words["lung"]) == REGIONS["parenkim paru"]
+    assert set(FINDINGS) - set(words["names"]) == {"Other lesion"}
+    for label, name in words["names"].items():
+        there = read(words["check"].format(name))
+        assert there.for_boxes and there.findings == {label}, label
+        cause = read(words["cause"].format(name))
+        assert cause.general_knowledge and not cause.for_boxes and cause.doubt is None, label
+    for pair in words["pairs"].values():
+        compared = read(words["compare"].format(pair))
+        assert compared.general_knowledge and not compared.for_boxes, pair
+        assert "Fakta: " in free_text(words["compare"].format(pair), DET), pair
+    assert read(words["overview"]).for_boxes and not read(words["overview"]).labels
+    for side in ("kanan", "kiri"):
+        region = read(words["region"].format(side))
+        assert (region.regions, region.side) == (("parenkim paru",), side)
+    assert not read(words["organs"]).for_boxes and read(words["organs"]).doubt is None

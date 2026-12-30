@@ -403,6 +403,37 @@ export const flows = {
     await stop();
   },
 
+  async 'suggested questions'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    await load(page, file('rahasia_uji.dcm'));
+    await page.waitForSelector('.note.possible');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    const labels = page.getByRole('list', { name: 'Saran pertanyaan' }).getByRole('button');
+    const texts = async () => (await labels.allInnerTexts()).map((text) => text.trim());
+    const first = await texts();
+    check('about what is on this photo', first.length === 5 && first[1] === 'Apakah ada atelektasis?' && first.includes('Apa saja penyebab efusi pleura?'), first.join(' | '));
+    check('with the colour of the box', (await labels.nth(2).locator('i').evaluate((e) => getComputedStyle(e).backgroundColor)) === 'rgb(132, 159, 255)');
+    check('nothing sticks out', await page.locator('.suggestions').evaluate((e) => e.scrollWidth <= e.clientWidth));
+    await shot(page, '22-suggestions');
+
+    await labels.nth(1).click();
+    await page.locator('.answer', { hasText: 'Apakah ada atelektasis?' }).waitFor();
+    const next = await texts();
+    check('one click asks', (await page.innerText('.answer .status')).trim() === 'Mungkin ada');
+    check('then three others, one of them a follow-up', next.length === 3 && !next.includes('Apakah ada atelektasis?') && next.some((text) => text.includes('atelektasis')), next.join(' | '));
+    check('the answer is in sight', await page.locator('.answer .status').evaluate((e) => e.getBoundingClientRect().bottom < innerHeight));
+    check('the keyboard goes on in the field', (await page.evaluate(() => document.activeElement.id)) === 'question');
+    await shot(page, '22-suggestions-after');
+
+    await page.locator('.boxes button').first().click();
+    check('about the box once one is chosen', (await texts()).join() === 'Jelaskan temuan ini.,Apa arti temuan ini?,Apa saja kemungkinan penyebabnya?', (await texts()).join());
+    await labels.first().click();
+    await page.locator('.answer', { hasText: 'Jelaskan temuan ini.' }).waitFor();
+    check('and only what was not asked about it', !(await texts()).includes('Jelaskan temuan ini.'));
+    await shot(page, '22-suggestions-box');
+    await stop();
+  },
+
   async 'pointing to a box'({ open, file, check, shot }) {
     const { page, stop } = await open({ E2E_MODELS: '1' });
     await load(page, file('rahasia_uji.dcm'));
@@ -418,8 +449,6 @@ export const flows = {
     const chosen = page.locator('.boxes [aria-pressed=true]');
     check('it is chosen, and the question field is ready', (await chosen.innerText()).includes('Nodule/Mass') && (await page.evaluate(() => document.activeElement.id)) === 'question');
     await page.getByRole('button', { name: 'Jelaskan temuan ini.' }).click();
-    await page.keyboard.press('Tab');
-    await page.getByRole('button', { name: 'Tanyakan', exact: true }).click();
     await page.waitForSelector('.answer');
     let answer = await page.innerText('.answer');
     check('the answer is about this box', answer.includes('Tentang kotak 3') && answer.includes('Kotak 3: Nodule/Mass (sisi kiri, zona atas). Batasnya tampak tegas.'), answer);
@@ -574,8 +603,7 @@ export const flows = {
       ['Apakah ada patah tulang rusuk?', 'Jawaban AI', 'periksa sendiri fotonya'],
     ];
     for (const [number, [question, heading, warning]] of answers.entries()) {
-      await page.locator('.examples').getByRole('button', { name: question }).click();
-      await page.getByRole('button', { name: 'Tanyakan' }).click();
+      await page.locator('.suggestions').getByRole('button', { name: question }).click();
       await page.locator('.answer', { hasText: question }).waitFor();
       const warns = (await page.locator('.status.warn').count()) === 1;
       const text = await page.innerText('.answer');

@@ -127,6 +127,8 @@ _DECLINES = re.compile(
     r"|\b(?:cannot|can't|not possible to|unable to)\b",
     re.IGNORECASE,
 )
+# Before a list, or a piece of one: "... meliputi:", "Pneumonia 2."
+_LIST = re.compile(r":$|(?:^|\s)\d{1,2}[.)]$")
 # Says two opposite things of one place: "area putih yang lebih gelap".
 _BLACK_WHITE = re.compile(
     r"\bputih\s+(?:yang|atau)\s+(?:lebih\s+)?(?:gelap|hitam)\b"
@@ -226,8 +228,7 @@ def _general(
                 _THIS_PICTURE.search(sentence) or (about and _THIS_BOX.search(sentence))
             )
             suits = _fits(sentence, known, hits) and (not about or _suits_box(sentence, about))
-            # A colon at the end: the list that followed is not shown.
-            if sentence.endswith(":") or _BLACK_WHITE.search(sentence):
+            if _LIST.search(sentence) or _BLACK_WHITE.search(sentence):
                 continue
             if about and _drifts(sentence, subject, others):
                 continue
@@ -235,7 +236,8 @@ def _general(
                 said.append(sentence)
         if said:
             break
-    text = _INNER_WORDS.sub("AI", " ".join(dict.fromkeys(said)))
+    # MedGemma sometimes begins an Indonesian word with the Turkish capital I.
+    text = _INNER_WORDS.sub("AI", " ".join(dict.fromkeys(said))).replace("\u0130", "I")
     if question.doubt == "advice" or _URGENT.search(text):
         note, warn = ADVICE, True
     elif said and question.doubt == "not_checked" and not _DECLINES.search(said[0]):

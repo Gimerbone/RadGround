@@ -87,6 +87,8 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 80 | A question can point to boxes: by a click on the film or in the list, or by "kotak 2" in the text (owner) | The app sends the boxes as they are on the screen, so the doctor's own boxes work too. Code writes what a box is and what such boxes were worth. MedGemma adds the explanation, hears only of the boxes in question, and may not drift to others |
 | 81 | The classifier's numbers are folded away and list only findings without a box | For findings with a box they were a second number for the same thing |
 | 82 | MedGemma is not asked whether a box is right | It says yes to every box, also to wrong ones (`models.md`). The app says how often such boxes were right instead |
+| 83 | Example questions are labels that adapt to the photo, by plain rules (owner, 30 December 2026; `app/src/lib/suggest.ts`) | First what is on the photo or suspected, then a follow-up on the last question, never one that was asked. No model, no waiting, nothing stored. The order follows the list on the screen and says nothing about urgency. One click asks |
+| 84 | General questions are put to MedGemma without the photo's findings. Six comparisons get a textbook line (`DIFFERENCES` in `cxr/vlm/prompt.py`) | What the app suggests must be answered well. Before, three of 20 suggested questions got a wrong, cut-off or empty answer. **A doctor should check the six lines** |
 
 ## Owner's answers
 

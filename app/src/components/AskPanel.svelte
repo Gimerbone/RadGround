@@ -3,7 +3,11 @@
   import { QUESTION_LIMIT } from '../lib/contracts';
   import { DEMO_POINTED, DEMO_QUESTIONS } from '../lib/demo';
   import { numberOf } from '../lib/review';
-  import { EXAMPLE_QUESTIONS, headingOf, NO_ANSWER_TEXT, POINTED_QUESTIONS, WAIT_TEXT } from '../lib/text';
+  import { possibleOf } from '../lib/classes';
+  import { COLORS } from '../lib/colors';
+  import { patientSide } from '../lib/geometry';
+  import { suggest, suggestAbout, type Suggestion } from '../lib/suggest';
+  import { headingOf, NO_ANSWER_TEXT, WAIT_TEXT } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -18,15 +22,32 @@
   // Kept when the tab is opened again.
   let question = $state(untrack(() => ws.answer?.question ?? ''));
   const checked = $derived(ws.answer?.analysis.checked);
-  const examples = $derived(
-    ws.pointed.length ? (ws.demo ? DEMO_POINTED : POINTED_QUESTIONS) : ws.demo ? DEMO_QUESTIONS : EXAMPLE_QUESTIONS,
-  );
-  /** Until the first answer, and again for the first question about a box. */
-  const showsExamples = $derived(ws.demo || !ws.answer || (ws.pointed.length > 0 && !ws.answer.about.length));
+  /** After the first answer only a few, so that the answer stays in sight. */
+  const suggestions = $derived.by((): Suggestion[] => {
+    // The demo knows only these.
+    if (ws.demo) return (ws.pointed.length ? DEMO_POINTED : DEMO_QUESTIONS).map((text) => ({ text, label: null }));
+    if (ws.pointed.length) return suggestAbout(ws.pointed.map((f) => numberOf(f.id)), ws.asked);
+    const width = ws.current?.study.width ?? 1;
+    const found = ws.edits.findings.map((f) => ({ label: f.label, side: patientSide(f.box, width, ws.midline) }));
+    return suggest({ found, possible: possibleOf(ws.classes).map((f) => f.label), asked: ws.asked }, ws.asked.length ? 3 : 5);
+  });
+
+  let field: HTMLTextAreaElement;
+
+  function ask(text: string) {
+    question = text;
+    void ws.ask(text);
+  }
+
+  /** The label disappears once it is answered, so the keyboard goes on in the field. */
+  function take(text: string) {
+    field.focus();
+    ask(text);
+  }
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    void ws.ask(question.trim());
+    ask(question.trim());
   }
 </script>
 
@@ -69,6 +90,7 @@
     readonly={ws.demo}
     disabled={!ws.canAsk}
     placeholder={ws.demo ? 'Pilih pertanyaan demo di bawah' : ws.pointed.length ? 'Tanya tentang kotak yang dipilih' : 'Tanya apa saja tentang foto ini'}
+    bind:this={field}
     bind:value={question}
     onkeydown={(event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -77,19 +99,23 @@
       }
     }}
   ></textarea>
-  {#if ws.canAsk && showsExamples}
-    <ul class="examples">
-      {#each examples as example (example)}
-        <li><button type="button" class="link" onclick={() => (question = example)}>{example}</button></li>
-      {/each}
-    </ul>
-  {/if}
   {#if ws.asking}
     <progress aria-label="Menyusun jawaban"></progress>
     <p class="soft">{WAIT_TEXT[ws.demo ? 'ready' : ws.warm]}</p>
     <button type="button" onclick={ws.stopAsking}>Batalkan</button>
   {:else}
     <button class="primary" disabled={!ws.canAsk || !question.trim()}>Tanyakan</button>
+  {/if}
+  {#if ws.canAsk && suggestions.length}
+    <ul class="suggestions" aria-label="Saran pertanyaan">
+      {#each suggestions as { text, label } (text)}
+        <li>
+          <button type="button" onclick={() => take(text)}>
+            {#if label}<i style:background={COLORS[label]}></i>{/if}{text}
+          </button>
+        </li>
+      {/each}
+    </ul>
   {/if}
 </form>
 
@@ -155,9 +181,29 @@
     border-color: var(--edge);
     background: var(--raised);
   }
-  .examples button {
+  .suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .suggestions button {
+    min-height: 28px;
+    padding: 4px 11px;
+    border-color: var(--line);
+    border-radius: 14px;
+    background: var(--raised);
+    font-size: 13px;
+    line-height: 1.35;
     text-align: left;
-    justify-content: start;
+  }
+  .suggestions button:hover {
+    border-color: var(--accent);
+  }
+  .suggestions i {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
   }
   section {
     display: grid;

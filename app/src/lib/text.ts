@@ -150,14 +150,6 @@ export const WAIT_TEXT = {
   ready: 'Biasanya 3 sampai 10 detik.',
 } as const;
 
-export const EXAMPLE_QUESTIONS = [
-  'Kelainan apa yang tampak pada foto ini?',
-  'Apakah ada efusi pleura?',
-  'Apakah ada kelainan pada parenkim paru kanan?',
-  'Organ apa yang ada di bagian tengah dada?',
-  'Apa perbedaan konsolidasi dan atelektasis?',
-];
-
 export const POINTED_QUESTIONS = ['Jelaskan temuan ini.', 'Apa arti temuan ini?', 'Apa saja kemungkinan penyebabnya?'];
 
 export const SHORTCUTS: [string, string][] = [

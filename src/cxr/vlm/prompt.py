@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from cxr.contracts import DetectorOutput, Finding, VlmAnswer, dump_vlm_answer
 from cxr.geometry import px_to_prompt
 from cxr.labels import mentioned_findings
+from cxr.question import read
 
 SYSTEM = (
     "Anda adalah asisten riset untuk membaca foto rontgen dada frontal. "
@@ -51,6 +52,43 @@ FACTS = (
     "dan lambung di sisi kiri. Apeks jantung mengarah ke kiri. Pada foto rontgen udara tampak "
     "hitam, sedangkan cairan, jaringan padat, dan tulang tampak lebih putih."
 )
+GENERALLY = (
+    "Ini pertanyaan pengetahuan umum, bukan tentang foto seorang pasien. Jawab langsung dalam "
+    "kalimat biasa, tanpa daftar dan tanpa nomor."
+)
+# Textbook differences between findings that are easily mixed up, for questions that name both. By
+# itself MedGemma said that atelectasis lets more radiation through (docs/models.md).
+DIFFERENCES = {
+    frozenset({"Consolidation", "Atelectasis"}): (
+        "pada konsolidasi alveoli terisi cairan atau sel dan volume paru kurang lebih tetap; pada "
+        "atelektasis bagian paru mengempis, volumenya berkurang, dan struktur di sekitarnya dapat "
+        "tertarik ke arahnya; keduanya tampak lebih putih"
+    ),
+    frozenset({"Consolidation", "Infiltration"}): (
+        "infiltrat adalah istilah umum untuk bercak putih yang batasnya tidak jelas; konsolidasi "
+        "adalah area putih yang lebih padat karena alveoli terisi cairan atau sel"
+    ),
+    frozenset({"Consolidation", "Lung Opacity"}): (
+        "opasitas adalah istilah umum untuk area paru yang tampak lebih putih, apa pun sebabnya; "
+        "konsolidasi adalah salah satu sebabnya, yaitu alveoli yang terisi cairan atau sel"
+    ),
+    frozenset({"ILD", "Pulmonary fibrosis"}): (
+        "penyakit paru interstisial adalah kelompok banyak penyakit pada jaringan di antara "
+        "alveoli; fibrosis paru adalah jaringan parut yang menetap di paru dan dapat menjadi "
+        "akibat dari sebagian penyakit itu"
+    ),
+    frozenset({"Pleural effusion", "Pleural thickening"}): (
+        "efusi pleura adalah cairan di rongga pleura, biasanya terkumpul di bagian bawah dan dapat "
+        "berpindah bila posisi pasien berubah; penebalan pleura adalah selaput pleura yang "
+        "menebal, sering karena jaringan parut, dan tidak berpindah"
+    ),
+    frozenset({"Nodule/Mass"}): (
+        "nodul dan massa dibedakan hanya dari ukurannya, yaitu nodul berdiameter paling besar 3 cm "
+        "dan massa lebih dari 3 cm; keduanya bercak padat di paru"
+    ),
+}
+_COMPARES = re.compile(r"\b(?:per)?beda(?:an|nya)?\b|\bmembedakan\b|\bdiffer", re.IGNORECASE)
+_THIS_ONE = re.compile(r"\b(?:ini|itu|tersebut|pasien|this|that|patient)\b", re.IGNORECASE)
 _ENGLISH = re.compile(r"\b(?:what|which|where|how|why|is|are|does|the|can)\b", re.IGNORECASE)
 
 
@@ -89,13 +127,19 @@ def free_text(
 ) -> str:
     """Without scores and coordinates: MedGemma would repeat them. Asked about some boxes it does
     not hear of the others, unless the question names them, because it would explain those too."""
-    subject = {f.label for f in about} | mentioned_findings(question)
+    language = "\nAnswer in English." if _ENGLISH.search(question) else ""
+    asked = f"Pertanyaan: {question.strip()}{language}"
+    named = mentioned_findings(question)
+    if not about and read(question).general_knowledge and not _THIS_ONE.search(question):
+        # With the findings it answers "tidak dapat ditentukan dari foto ini".
+        fact = DIFFERENCES.get(frozenset(named)) if _COMPARES.search(question) else None
+        return f"{GENERALLY}{f' Fakta: {fact}.' if fact else ''}\n\n{asked}"
+    subject = {f.label for f in about} | named
     findings = [f for f in detector.findings if not about or f.label in subject]
     found = [f"{f.label} (sisi {f.side}, zona {f.zone})" for f in findings]
     listed = f"Temuan detektor: {'; '.join(found)}." if found else NO_DETECTIONS
-    language = "\nAnswer in English." if _ENGLISH.search(question) else ""
     pointed = _pointed_text(about) if about else ""
-    return f"{listed}\n\n{pointed}Pertanyaan: {question.strip()}{language}"
+    return f"{listed}\n\n{pointed}{asked}"
 
 
 def user_text(question: str, detector: DetectorOutput | None, decided: bool = False) -> str:

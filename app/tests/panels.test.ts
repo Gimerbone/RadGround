@@ -100,11 +100,11 @@ describe('answer', () => {
     const panel = () => render(AskPanel, { props: { ws, onrestart: noop } }).body;
     expect(panel().match(/aria-pressed="false"/g)).toHaveLength(3);
     expect(panel()).toContain('aria-label="Kotak 2, Cardiomegaly"');
-    expect(panel()).toContain('Organ apa');
+    expect(panel()).toContain('Apa saja penyebab pembesaran jantung?');
     ws.point('D2');
     expect(panel().match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(panel()).toContain('Jelaskan temuan ini.');
-    expect(panel()).not.toContain('Organ apa');
+    expect(panel()).not.toContain('penyebab pembesaran jantung');
   });
 
   it('is switched off with an explanation while there is no model', () => {

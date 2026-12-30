@@ -23,6 +23,7 @@ Last update: 30 December 2026.
 5. A doctor sets the priorities in the app ("Atur prioritas") and reads the Indonesian wording.
 6. A doctor: may "Tidak ditemukan" replace "Tidak bisa dinilai" for findings that boxes and hints together notice often enough (`decisions.md`, 65)?
 7. A doctor: which findings belong to "parenkim paru", "paru", "pleura" and "mediastinum" (`cxr/question.py`, `decisions.md` 71)?
+8. A doctor: are the six textbook lines right that MedGemma gets for comparisons (`DIFFERENCES` in `cxr/vlm/prompt.py`)?
 
 ## Next steps
 

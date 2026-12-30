@@ -1,0 +1,45 @@
+{
+  "overview": "Kelainan apa yang tampak pada foto ini?",
+  "check": "Apakah ada {}?",
+  "region": "Apakah ada kelainan pada parenkim paru {}?",
+  "organs": "Organ apa yang ada di bagian tengah dada?",
+  "cause": "Apa saja penyebab {}?",
+  "compare": "Apa perbedaan {}?",
+  "names": {
+    "Aortic enlargement": "pembesaran aorta",
+    "Atelectasis": "atelektasis",
+    "Calcification": "kalsifikasi",
+    "Cardiomegaly": "pembesaran jantung",
+    "Consolidation": "konsolidasi",
+    "ILD": "penyakit paru interstisial",
+    "Infiltration": "infiltrat",
+    "Lung Opacity": "opasitas paru",
+    "Nodule/Mass": "nodul",
+    "Pleural effusion": "efusi pleura",
+    "Pleural thickening": "penebalan pleura",
+    "Pneumothorax": "pneumotoraks",
+    "Pulmonary fibrosis": "fibrosis paru"
+  },
+  "pairs": {
+    "Atelectasis": "konsolidasi dan atelektasis",
+    "Consolidation": "konsolidasi dan atelektasis",
+    "Infiltration": "infiltrat dan konsolidasi",
+    "Lung Opacity": "opasitas paru dan konsolidasi",
+    "ILD": "penyakit paru interstisial dan fibrosis paru",
+    "Pulmonary fibrosis": "penyakit paru interstisial dan fibrosis paru",
+    "Nodule/Mass": "nodul dan massa",
+    "Pleural effusion": "efusi pleura dan penebalan pleura",
+    "Pleural thickening": "efusi pleura dan penebalan pleura"
+  },
+  "lung": [
+    "Atelectasis",
+    "Calcification",
+    "Consolidation",
+    "ILD",
+    "Infiltration",
+    "Lung Opacity",
+    "Nodule/Mass",
+    "Other lesion",
+    "Pulmonary fibrosis"
+  ]
+}

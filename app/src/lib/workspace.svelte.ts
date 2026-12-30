@@ -29,6 +29,7 @@ import {
   type DoctorFinding,
   type Edits,
 } from './review';
+import type { Asked } from './suggest';
 import { numbersIn } from './text';
 
 export type ServiceState =
@@ -120,6 +121,8 @@ export class Workspace {
   leaving = $state.raw<((choice: LeaveChoice) => void) | null>(null);
 
   answer = $state.raw<{ question: string; about: Pointed[]; analysis: Analysis } | null>(null);
+  /** Every question about this photo that was answered. Only for suggesting the next one, never stored. */
+  asked = $state.raw<Asked[]>([]);
   /** The boxes that the next question points to, by the ID of the finding. */
   about = $state.raw<string[]>([]);
   /** Those of them that the last question named. The next question may name others. */
@@ -341,6 +344,7 @@ export class Workspace {
     this.saveProblem = null;
     this.conflict = null;
     this.answer = null;
+    this.asked = [];
     this.asking = false;
     this.askProblem = null;
     this.#reset(EMPTY);
@@ -683,7 +687,10 @@ export class Workspace {
     this.asking = true;
     try {
       const analysis = await this.batch.urgent(() => client.analyze(current.file, question, about, current.study, signal));
-      if (!signal.aborted) this.answer = { question, about, analysis };
+      if (!signal.aborted) {
+        this.answer = { question, about, analysis };
+        this.asked = [...this.asked, { question, about: about.map((b) => b.number) }];
+      }
       const { verdict } = analysis.checked; // the other two are given without waiting for the language model
       if (verdict !== 'possible' && verdict !== 'cannot_judge' && this.warm === 'cold') this.warm = 'ready';
     } catch (error) {
