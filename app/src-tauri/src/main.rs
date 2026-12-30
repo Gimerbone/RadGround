@@ -100,7 +100,7 @@ fn main() {
         .setup(|app| {
             app.state::<Shelves>().load(app.handle());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Asisten rontgen dada (prototipe riset)")
+                .title("RadGround")
                 .inner_size(1280.0, 720.0)
                 .min_inner_size(960.0, 560.0)
                 .maximized(true)

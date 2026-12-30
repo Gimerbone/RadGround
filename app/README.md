@@ -1,6 +1,6 @@
 # Desktop app (Tauri 2)
 
-The doctor's screen of the CXR assistant: find an X-ray on the home screen, open it (DICOM, PNG, JPEG), correct the AI's boxes and
+RadGround, the doctor's screen of the CXR assistant: find an X-ray on the home screen, open it (DICOM, PNG, JPEG), correct the AI's boxes and
 findings or draw new ones, and save the review. Or open many at once: the AI goes through them in the
 background and puts them in a reading order. The app starts the Python service in `src/cxr/api` and talks
 to it as described in [API.md](API.md). Which models it uses, and how to switch them: [docs/models.md](../docs/models.md). Without a model,
@@ -45,6 +45,8 @@ picture the doctor opens goes first. `L` hides the list, Page Up and Page Down g
   list, also when it is broken.
 
 ## Run
+
+What the computer needs: [Hardware](../README.md#hardware).
 
 Needs Node 22.12 or later, Rust, the Visual Studio C++ Build Tools, WebView2, and the Python environment of
 the repo (`uv sync` in the repo root). Run these in `app/`:

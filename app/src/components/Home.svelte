@@ -1,4 +1,5 @@
 <script lang="ts">
+  import brand from '../assets/radground.webp';
   import type { Recent } from '../lib/disk';
   import { matcher, type Source } from '../lib/files';
   import { dateText } from '../lib/text';
@@ -79,7 +80,10 @@
 
 <div class="home">
   <div class="top">
-    <h1>Buka foto rontgen dada</h1>
+    <div class="title">
+      <h1>Buka foto rontgen dada</h1>
+      <img src={brand} alt="RadGround" width="215" height="36" />
+    </div>
     <div class="bar">
       <div class="search">
         <Icon name="search" />
@@ -221,8 +225,17 @@
     margin: 0 auto;
     padding: 28px 28px 0;
   }
+  .title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
   h1 {
     font: 600 26px/1.2 var(--mark);
+  }
+  .title img {
+    flex: none;
   }
   .bar {
     display: flex;

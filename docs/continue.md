@@ -6,7 +6,7 @@ Last update: 30 December 2026.
 
 | What | Where | State |
 |---|---|---|
-| Desktop app, single pictures and batch review | `release/Asisten Rontgen.exe`, `app/` | Finished and tested on synthetic pictures. Home screen with recent files, folder and search since 29 December |
+| Desktop app, single pictures and batch review | `release/RadGround.exe`, `app/` | Finished and tested on synthetic pictures. Home screen with recent files, folder and search since 29 December |
 | Local service | `src/cxr/api` | Finished and tested |
 | Model that finds the boxes | `src/cxr/detector`, `src/cxr/api/detector.py` | **RT-DETRv2, both halves, in the app** as `rtdetrv2-r50-fold0-fold1-20261230-2` (the same model as `...-20261229`, plus the hit rates of findings and regions). mAP50 0.348 (gate 0.20), see `comparison.md`. MM Grounding DINO Tiny (0.202, `grounding.md`) stays stored as `mm-gdino-t-fold0-fold1-20261229` |
 | Second opinion on the whole picture | `src/cxr/classifier`, `src/cxr/api/classifier.py`, `data/classifier` | **RAD-DINO with our own small classifier, in the app** as `rad-dino-20261230`. `second_opinion.md` |

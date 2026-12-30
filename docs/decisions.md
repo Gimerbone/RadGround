@@ -89,6 +89,8 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 82 | MedGemma is not asked whether a box is right | It says yes to every box, also to wrong ones (`models.md`). The app says how often such boxes were right instead |
 | 83 | Example questions are labels that adapt to the photo, by plain rules (owner, 30 December 2026; `app/src/lib/suggest.ts`) | First what is on the photo or suspected, then a follow-up on the last question, never one that was asked. No model, no waiting, nothing stored. The order follows the list on the screen and says nothing about urgency. One click asks |
 | 84 | General questions are put to MedGemma without the photo's findings. Six comparisons get a textbook line (`DIFFERENCES` in `cxr/vlm/prompt.py`) | What the app suggests must be answered well. Before, three of 20 suggested questions got a wrong, cut-off or empty answer. **A doctor should check the six lines** |
+| 85 | The app is called RadGround and has the owner's logo (owner, 30 December 2026). `scripts/make_icon.py` makes the icon and the logo for dark backgrounds | Below 40 pixels the ribs are only noise, so small icons show a simplified R. The identifier stays `id.vgcxr.asisten`, or the list of recent files would be lost |
+| 86 | Hardware in the README: at least 6 GB of graphics memory and 16 GB of RAM | Measured on the laptop with all three models: 4.1 GB on the card, 4.6 GB of RAM at the highest point. RTX 20 or newer, because the installed PyTorch (CUDA 13.0) has no code for older cards. The recommended column is an estimate |
 
 ## Owner's answers
 
