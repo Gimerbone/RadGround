@@ -3,7 +3,8 @@
     uv run python -m cxr.releases                  # list them
     uv run python -m cxr.releases use <version>    # switch, then restart the service in the app
 
-``data/detector`` finds the boxes and ``data/vlm`` answers questions. Each has a folder per version
+``data/detector`` finds the boxes, ``data/classifier`` gives a second opinion on the whole picture
+and ``data/vlm`` answers questions. Each has a folder per version
 under ``releases``, and its ``release.json`` is a copy of the one in use. Nothing is deleted here.
 """
 
@@ -16,7 +17,11 @@ from pathlib import Path
 
 from cxr.gates import ROOT
 
-KINDS = {"detector": "finds the boxes", "vlm": "answers questions"}
+KINDS = {
+    "detector": "finds the boxes",
+    "classifier": "second opinion on the whole picture",
+    "vlm": "answers questions",
+}
 
 
 def new_version(folder: Path, name: str) -> tuple[str, Path]:
@@ -55,7 +60,7 @@ def every(folder: Path) -> list[dict]:
 
 
 def use(data: Path, version: str) -> str:
-    """Switch to a stored version. Returns which of the two models it is."""
+    """Switch to a stored version. Returns which of the models it is."""
     for kind in KINDS:
         for release in every(data / kind):
             if release["version"] == version:

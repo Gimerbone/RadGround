@@ -4,7 +4,7 @@
  */
 import { Batch, faultOfFile, type Fault } from './batch.svelte';
 import { ServiceError, type CxrClient, type ServiceClient } from './client';
-import type { Analysis, DetectorOutput, Label, Review, Study } from './contracts';
+import type { Analysis, Classification, DetectorOutput, Health, Label, Review, Study } from './contracts';
 import { createDemoClient, drawDemoPicture } from './demo';
 import { StartError, type Desktop } from './desktop';
 import type { Disk } from './disk';
@@ -48,6 +48,8 @@ export interface Problem {
 /** no_model: there is no detector yet. offered: it found something after the review was saved. */
 export type DetectState = 'idle' | 'running' | 'no_model' | 'done' | 'offered' | 'failed';
 
+export type ClassifyState = 'idle' | 'running' | 'no_model' | 'done' | 'failed';
+
 export interface Saved {
   revision: number;
   at: string;
@@ -69,7 +71,9 @@ function problemOf(error: unknown): Problem {
 
 export class Workspace {
   service = $state.raw<ServiceState>({ kind: 'starting' });
-  models = $state.raw<{ detector: string | null; vlm: string | null }>({ detector: null, vlm: null });
+  models = $state.raw<Health['models']>({ detector: null, classifier: null, vlm: null });
+  /** MedGemma: not loaded, so the first question waits for it; being loaded; ready. */
+  warm = $state<'cold' | 'loading' | 'ready'>('cold');
   demo = $state(false);
 
   /** The doctor went back to the home screen. What is open stays open. */
@@ -89,6 +93,11 @@ export class Workspace {
   /** The AI's version. Never changed after it arrives. */
   ai = $state.raw<DetectorOutput | null>(null);
   offer = $state.raw<DetectorOutput | null>(null);
+
+  /** The second opinion on the whole picture. It has no boxes, so it never enters the review by itself. */
+  classes = $state.raw<Classification | null>(null);
+  classify = $state<ClassifyState>('idle');
+  classifyProblem = $state.raw<Problem | null>(null);
 
   history = $state.raw(startHistory(EMPTY));
   selected = $state<string | null>(null);
@@ -118,11 +127,13 @@ export class Workspace {
     priorities: this.priorities,
   });
 
+  /** Loading the models early once ended the service. Then they load when they are needed. */
+  #loadLate = false;
   #baseline = $state.raw<Edits>(EMPTY);
   #midline = $state.raw<number | null>(null);
   #serviceClient: ServiceClient | null = null;
   #demoClient: CxrClient | null = null;
-  #jobs = { open: new AbortController(), detect: new AbortController(), ask: new AbortController() };
+  #jobs = { open: new AbortController(), detect: new AbortController(), classify: new AbortController(), ask: new AbortController() };
   #desktop: Desktop;
   #makeClient: typeof createHttpClient;
 
@@ -154,12 +165,28 @@ export class Workspace {
     this.#serviceClient = client;
     if (!this.demo) this.models = models;
     this.service = { kind: 'ready' };
+    void this.#prepare(client);
     this.batch.serviceReady();
     if (this.batch.active && this.priorities.state !== 'ready') void this.priorities.load();
     const file = this.queued;
     this.queued = null;
     if (typeof file === 'number') await this.openCase(file);
     else if (file) await this.openFile(file);
+  }
+
+  /** Loads the models while the doctor is still choosing a file. */
+  async #prepare(client: ServiceClient): Promise<void> {
+    this.warm = 'cold';
+    if (this.#loadLate) return;
+    this.warm = 'loading';
+    let ready = false;
+    try {
+      ready = (await client.prepare()).ready.vlm;
+    } catch {
+      // What is wrong is said when the model is really needed.
+      if (client === this.#readyClient) this.#loadLate = true;
+    }
+    if (client === this.#serviceClient) this.warm = ready ? 'ready' : 'cold';
   }
 
   /** Not while it is being started again. */
@@ -254,7 +281,7 @@ export class Workspace {
         const demo = client === this.#demoClient;
         this.#show({ file, name: source.path, url: URL.createObjectURL(png), study }, demo, number);
         if (!demo) this.shelf.remember(source);
-        void this.#runDetector();
+        void this.#runAi();
       });
     } catch (error) {
       const fault = !signal.aborted && number !== null && this.#serviceClient ? await faultOfFile(error, this.#serviceClient) : null;
@@ -290,6 +317,7 @@ export class Workspace {
 
   close(): void {
     this.#restartJob('detect');
+    this.#restartJob('classify');
     this.#restartJob('ask');
     if (this.current) URL.revokeObjectURL(this.current.url);
     this.current = null;
@@ -298,6 +326,9 @@ export class Workspace {
     this.ai = this.offer = null;
     this.detect = 'idle';
     this.detectProblem = null;
+    this.classes = null;
+    this.classify = 'idle';
+    this.classifyProblem = null;
     this.saved = null;
     this.saveProblem = null;
     this.conflict = null;
@@ -327,12 +358,46 @@ export class Workspace {
     this.saved = { revision, at: saved_at, status, reviewer };
   }
 
-  #restartJob(name: 'open' | 'detect' | 'ask'): AbortController {
+  #restartJob(name: 'open' | 'detect' | 'classify' | 'ask'): AbortController {
     this.#jobs[name].abort();
     return (this.#jobs[name] = new AbortController());
   }
 
   // ---- automatic findings ----
+
+  /** The boxes first: they are what the doctor works with, and the second opinion needs them. */
+  async #runAi(): Promise<void> {
+    const { current } = this;
+    await this.#runDetector();
+    if (this.current === current && (this.ai || this.offer)) await this.#runClassifier();
+  }
+
+  async #runClassifier(): Promise<void> {
+    const { current } = this;
+    const client = this.#client;
+    if (!current || !client || this.classes) return;
+    if (!this.models.classifier) {
+      this.classify = 'no_model';
+      return;
+    }
+    const { signal } = this.#restartJob('classify');
+    this.classify = 'running';
+    this.classifyProblem = null;
+    try {
+      const classes = await this.batch.urgent(() => client.classify(current.file, signal));
+      if (signal.aborted) return;
+      this.classes = classes;
+      this.classify = 'done';
+      if (this.batch.open !== null) this.batch.recordClasses(this.batch.open, classes);
+    } catch (error) {
+      if (signal.aborted) return;
+      const noModel = error instanceof ServiceError && error.kind === 'no_model';
+      this.classify = noModel ? 'no_model' : 'failed';
+      if (!noModel) this.classifyProblem = problemOf(error);
+    }
+  }
+
+  retryClassifier = (): Promise<void> => this.#runClassifier();
 
   async #runDetector(): Promise<void> {
     const { current } = this;
@@ -372,7 +437,7 @@ export class Workspace {
     return (await this.batch.aiFor(open, study_id)?.catch(() => null)) ?? null;
   }
 
-  retryDetector = (): Promise<void> => this.#runDetector();
+  retryDetector = (): Promise<void> => this.#runAi();
 
   /**
    * Before the first save, AI findings join the list behind everything the doctor did, so undo
@@ -535,7 +600,7 @@ export class Workspace {
     this.#load(conflict.current);
     this.batch.recordReview(conflict.current);
     this.detect = this.ai ? 'done' : 'idle';
-    if (!this.ai) void this.#runDetector();
+    if (!this.ai) void this.#runAi();
   }
 
   // ---- leaving ----
@@ -580,6 +645,7 @@ export class Workspace {
     try {
       const analysis = await this.batch.urgent(() => client.analyze(current.file, question, current.study, signal));
       if (!signal.aborted) this.answer = { question, analysis };
+      if (analysis.checked.answer?.alasan && this.warm === 'cold') this.warm = 'ready';
     } catch (error) {
       if (!signal.aborted && !isAbort(error)) this.askProblem = problemOf(error);
     } finally {

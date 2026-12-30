@@ -15,6 +15,8 @@ export interface Case {
   readonly warnings: readonly string[];
   /** The AI's result. null: there is none (yet). */
   readonly ai: DetectorOutput | null;
+  /** Suspected in the whole picture, without a box. null: not known (yet). */
+  readonly hints: readonly Label[] | null;
   readonly review: { readonly status: Review['status']; readonly labels: readonly Label[] } | null;
 }
 
@@ -50,8 +52,8 @@ export function leadOf(c: Case, levels: Levels): { label: Label; score: number; 
   return lead ? { label: lead.label, score: lead.score, level: levels[lead.label] } : null;
 }
 
-/** Needs a check; the AI found something; not checked by the AI; the AI found nothing. */
-const groupOf = (c: Case) => (needsCheck(c) ? 0 : c.ai === null ? 2 : c.ai.findings.length ? 1 : 3);
+/** Needs a check; the AI shows a box; it only suspects something; not checked by the AI; it found nothing. */
+const groupOf = (c: Case) => (needsCheck(c) ? 0 : c.ai === null ? 3 : c.ai.findings.length ? 1 : c.hints?.length ? 2 : 4);
 
 /**
  * The numbers in reading order. It uses only what the file and the AI say, not the doctor's

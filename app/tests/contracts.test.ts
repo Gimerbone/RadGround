@@ -1,9 +1,11 @@
 import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
-import { checkAnalysis, checkDetector, parse, ServiceError } from '../src/lib/client';
+import { checkAnalysis, checkClasses, checkDetector, parse, ServiceError } from '../src/lib/client';
 import {
   AnalysisSchema,
   CheckedAnswerSchema,
+  ClassificationSchema,
+  ClassScoreSchema,
   DetectorOutputSchema,
   DISCLAIMER,
   FINDINGS,
@@ -47,7 +49,9 @@ describe('same as the Python contracts', () => {
   });
 
   it('field names and choices', () => {
-    const { DetectorOutput, VlmAnswer, CheckedAnswer } = python.schemas;
+    const { DetectorOutput, Classification, VlmAnswer, CheckedAnswer } = python.schemas;
+    expect(Object.keys(ClassificationSchema.pipe[0].entries)).toEqual(Object.keys(Classification.properties));
+    expect(Object.keys(ClassScoreSchema.entries)).toEqual(Object.keys(Classification.$defs.ClassScore.properties));
     const detector = DetectorOutputSchema.pipe[0].entries;
     expect(Object.keys(detector)).toEqual(Object.keys(DetectorOutput.properties));
     expect(Object.keys(FindingSchema.entries)).toEqual(Object.keys(DetectorOutput.$defs.Finding.properties));
@@ -105,6 +109,23 @@ describe('refuses', () => {
     expect(() => checkAnalysis(body, study())).toThrow(ServiceError);
   });
 
+  it('a classification that contradicts itself', () => {
+    const body = (edit: (findings: any[]) => void) => {
+      const copy = structuredClone(python.classification);
+      edit(copy.findings);
+      return copy;
+    };
+    expect(checkClasses(python.classification)).toEqual(python.classification);
+    for (const edit of [
+      (f: any[]) => f.pop(),
+      (f: any[]) => f.reverse(),
+      (f: any[]) => (f[0].possible = true), // below its limit
+      (f: any[]) => (f[0].right = 101),
+    ])
+      expect(() => checkClasses(body(edit))).toThrow(ServiceError);
+    expect(() => checkAnalysis(changed((b) => (b.checked.hints = []), 'possible'), study())).toThrow(ServiceError);
+  });
+
   it('a result for another picture', () => {
     const { agree } = python.analyses;
     expect(() => checkAnalysis(agree, study())).not.toThrow();
@@ -137,7 +158,7 @@ describe('API.md', () => {
   };
 
   it('accepts health, study and review', () => {
-    expect(parse(HealthSchema, { status: 'ok', models: { detector: null, vlm: 'x 1' } }, '')).toBeTruthy();
+    expect(parse(HealthSchema, { status: 'ok', models: { detector: null, classifier: null, vlm: 'x 1' } }, '')).toBeTruthy();
     expect(parse(StudySchema, study(), '')).toEqual(study());
     expect(parse(ReviewSchema, review(), '')).toEqual(review());
     expect(parse(StudySchema, { ...study(), review: review() }, '').review?.revision).toBe(2);

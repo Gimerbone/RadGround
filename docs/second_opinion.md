@@ -1,6 +1,6 @@
 # A classifier as second opinion
 
-The owner's idea: a model that only says which findings a whole picture shows might notice what the box model misses. Wanted most for atelectasis, pneumothorax, calcification and "other lesion", which RT-DETRv2 never or hardly ever shows. Tested on 30 December 2026. **Not in the app yet, the owner decides.**
+The owner's idea: a model that only says which findings a whole picture shows might notice what the box model misses. Wanted most for atelectasis, pneumothorax, calcification and "other lesion", which RT-DETRv2 never or hardly ever shows. Tested on 30 December 2026. **RAD-DINO is in the app since the same day.**
 
 **Result: it works with a good base model that has learned our own findings. RAD-DINO and MedSigLIP notice more than twice as much as the box model's own weak boxes at the same number of false alarms. A ready-made classifier (TorchXRayVision) does not.** The first version of this page had only tested the ready-made one and called the idea useless. That was too early.
 
@@ -56,11 +56,30 @@ RAD-DINO notices 4 of 5 pneumothoraces and 4 of 6 atelectases there, but only 2 
 
 **Recommended: RAD-DINO alone.** Both together notice 6% more on the large set and 3 more of 313 on the validation pictures, for a second model of 3.5 GB.
 
-## In the app, if the owner wants it
+## In the app (since 30 December 2026)
 
-- A new answer between "Ditemukan" and "Tidak ditemukan": **"Mungkin ada"**, only for the finding that was asked about, with the share of such hints that are right.
-- It never draws a box and never turns a box into "tidak ada".
-- "Tidak bisa dinilai" stays for findings without a box and without a hint, because most missed calcifications and other lesions still get no hint.
+- **"Mungkin ada"** is a new answer between "Ditemukan" and "Tidak ditemukan": there is no box, but the classifier suspects the finding. It always carries a warning, says how many such hints were right in the test, and says that nobody knows where. MedGemma is not asked for a reason.
+- **"Klasifikasi seluruh foto"** below the list of findings shows the scores of all 14 findings, suspicions first. A hint is also named above the list, and in the case list of a folder ("Mungkin Pneumothorax").
+- **It never draws a box, never takes one away, and never enters the doctor's review by itself.**
+- The score is a share: of the test pictures with a score like this, so many had the finding. On the validation pictures it holds well (said 0.50, true 0.55; said 0.94, true 0.94).
+- **The classifier's score decides alone**, without the weak box of the tables above. Then the number on the screen is the one that decides. It costs little on the large set (1,053 instead of 1,096 of 3,040 noticed) and more on the 609 validation pictures (98 instead of 120 of 313, with 63 instead of 75 false hints).
+- Of all 1,781 hints in the test, 59% were right: from 24% for pneumothorax to 83% for pleural thickening. In a hospital where findings are rarer than in this data, fewer would be right.
+- 4 of the 201 healthy validation pictures get a hint.
+- "Tidak bisa dinilai" stays for the hard findings without a box and without a hint. Its rule still looks at the boxes only.
+
+What it changes on the 3,256 yes/no questions about the validation pictures (`cxr.detector.answers`):
+
+| | Boxes only | With hints |
+|---|---|---|
+| Ditemukan | 1,092, 92% right | the same |
+| **Mungkin ada** | | **213, the finding was there in 196** |
+| Tidak ditemukan | 1,554, 78% right | 1,437, 83% right |
+| of these wrong | 344 | **240** |
+| Tidak bisa dinilai | 610 | 514 |
+
+Half of these questions are about something that is there, much more than in daily use, so "Mungkin ada" is right far less often there: see the 59% above.
+
+Speed on the RTX 3050: 0.16 s per picture with reading the file, 0.2 GB. On the processor about 1.1 s. When MedGemma needs the whole card, the classifier moves to the processor, like the box model.
 
 ## TorchXRayVision
 
@@ -94,4 +113,8 @@ uv run --group train python -m cxr.classifier.trained rad-dino
 uv run --group train python -m cxr.classifier.second_opinion rtdetr-fold0 rtdetr-fold1 --classifier rad-dino --alarms 0.01
 ```
 
-Add `--validation` to the last one for the check on `vqa_val`.
+Add `--validation` to the last one for the check on `vqa_val`. To put a trained classifier into the app (limits and shares are made for the box model that is in use, so repeat this after a new one):
+
+```powershell
+uv run --group train python -m cxr.classifier.release rad-dino
+```

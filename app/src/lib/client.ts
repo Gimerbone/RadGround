@@ -1,11 +1,14 @@
 import * as v from 'valibot';
 import {
   AnalysisSchema,
+  ClassificationSchema,
   DetectorOutputSchema,
   type Analysis,
+  type Classification,
   type DetectorOutput,
   type ERROR_CODES,
   type Health,
+  type Prepared,
   type Priorities,
   type PrioritiesInput,
   type Review,
@@ -19,12 +22,16 @@ export interface CxrClient {
   study(file: Blob, signal?: AbortSignal): Promise<Study>;
   render(file: Blob, signal?: AbortSignal): Promise<Blob>;
   detect(file: Blob, study: Study, signal?: AbortSignal): Promise<DetectorOutput>;
+  /** The second opinion on the whole picture. */
+  classify(file: Blob, signal?: AbortSignal): Promise<Classification>;
   analyze(file: Blob, question: string, study: Study, signal?: AbortSignal): Promise<Analysis>;
   saveReview(study: Study, input: ReviewInput, signal?: AbortSignal): Promise<Review>;
 }
 
 /** The real service. The demo has no batch, so it does not need the rest. */
 export interface ServiceClient extends CxrClient {
+  /** Loads the models. Takes up to a minute, and nothing has to wait for it. */
+  prepare(signal?: AbortSignal): Promise<Prepared>;
   priorities(signal?: AbortSignal): Promise<Priorities>;
   savePriorities(input: PrioritiesInput, signal?: AbortSignal): Promise<Priorities>;
 }
@@ -84,6 +91,8 @@ export function checkDetector(body: unknown, study: Study): DetectorOutput {
   }
   return detector;
 }
+
+export const checkClasses = (body: unknown): Classification => parse(ClassificationSchema, body, '/classify');
 
 export function checkAnalysis(body: unknown, study: Study): Analysis {
   const analysis = parse(AnalysisSchema, body, '/analyze');

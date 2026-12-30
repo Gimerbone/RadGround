@@ -53,6 +53,24 @@ def log_odds(p: np.ndarray) -> np.ndarray:
     return np.log(p / (1 - p))
 
 
+def logistic(z: np.ndarray, sick: np.ndarray, w: np.ndarray, pull: float) -> np.ndarray:
+    """Weights of a logistic regression. ``w`` is what each row counts, ``pull`` draws to zero."""
+
+    def loss(b: np.ndarray) -> float:
+        return float(w @ np.logaddexp(0, np.where(sick, -1, 1) * (z @ b)) + pull / 2 * b @ b)
+
+    b = np.zeros(z.shape[1])
+    for _ in range(30):  # Newton steps
+        p = 1 / (1 + np.exp(-z @ b))
+        slope = z.T @ (w * (p - sick)) + pull * b
+        curve = (z * (w * p * (1 - p))[:, None]).T @ z + pull * np.eye(len(b))
+        step = np.linalg.solve(curve, slope)
+        while loss(b - step) > loss(b) + 1e-12:  # too far
+            step /= 2
+        b -= step
+    return b
+
+
 def fitted(x: np.ndarray, sick: np.ndarray) -> Callable[[np.ndarray], np.ndarray]:
     """Logistic regression in which both groups weigh the same.
 
@@ -66,20 +84,7 @@ def fitted(x: np.ndarray, sick: np.ndarray) -> Callable[[np.ndarray], np.ndarray
     def scaled(new: np.ndarray) -> np.ndarray:
         return np.c_[(np.clip(new, low, high) - mean) / sd, np.ones(len(new))]
 
-    z, w = scaled(x), np.where(sick, 0.5 / sick.sum(), 0.5 / (~sick).sum())
-
-    def loss(b: np.ndarray) -> float:
-        return float(w @ np.logaddexp(0, np.where(sick, -1, 1) * (z @ b)) + 5e-4 * b @ b)
-
-    b = np.zeros(z.shape[1])
-    for _ in range(30):  # Newton steps, with a light pull to zero
-        p = 1 / (1 + np.exp(-z @ b))
-        slope = z.T @ (w * (p - sick)) + 1e-3 * b
-        curve = (z * (w * p * (1 - p))[:, None]).T @ z + 1e-3 * np.eye(len(b))
-        step = np.linalg.solve(curve, slope)
-        while loss(b - step) > loss(b) + 1e-12:  # too far
-            step /= 2
-        b -= step
+    b = logistic(scaled(x), sick, np.where(sick, 0.5 / sick.sum(), 0.5 / (~sick).sum()), 1e-3)
     return lambda new: scaled(new) @ b
 
 
@@ -183,12 +188,38 @@ class Pictures:
     truth: dict[str, ImageTruth]
 
     def of(self, finding: str, threshold: float) -> tuple[np.ndarray, np.ndarray, list]:
-        """Without a box of the finding: which pictures, which are sick, and the signs."""
+        """Without a box of the finding: which pictures, which are sick, and the signs.
+
+        A threshold above 1 takes all pictures.
+        """
         sick = np.array([finding in self.truth[i].present(MIN_READERS) for i in self.ids])
         healthy = np.array([finding in self.truth[i].absent() for i in self.ids])
         k = (self.boxes[finding] < threshold) & (sick | healthy)
         signs = [log_odds(self.boxes[finding])] + [o[finding] for o in self.others if finding in o]
         return k, sick[k], [x[k] for x in signs]
+
+
+def tested_pictures(data: Path, folds: list[str], names: list[str]) -> tuple[Pictures, np.ndarray]:
+    """Every training picture, seen only by models that trained on the other half. And its half."""
+    truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+    ids, images, half = [], [], []
+    for h, fold in enumerate(folds):
+        own, found = images_of(data, data / "detector" / fold)
+        ids, images, half = ids + own, images + found, half + [h] * len(own)
+    others = [second(data, n, ids) for n in names]
+    return Pictures(ids, best_scores(images), others, truth), np.array(half)
+
+
+def validation_pictures(data: Path, folds: list[str], names: list[str]) -> Pictures:
+    """``vqa_val``, seen by both halves together as in the app."""
+    truth = truth_from_json(json.loads((data / "truth.json").read_text()))
+    ids = json.loads((data / "splits/vqa_val.json").read_text())
+    items = load_items(data, ids)
+    folders = [data / "detector" / fold for fold in folds]
+    side, device = kinds.settings_of(folders[0])["side"], torch.device("cuda")
+    found = [on_val(folder, items, side, device)[1] for folder in folders]
+    boxes = best_scores(cross_calibrated(as_images(items, found)))
+    return Pictures(ids, boxes, [second(data, n, ids, "val_") for n in names], truth)
 
 
 def validate(old: Pictures, new: Pictures, threshold: float, alarms: float) -> None:
@@ -217,24 +248,13 @@ def main() -> None:
     a = p.parse_args()
     require("dua_signed")
     data = ROOT / "data"
-    truth = truth_from_json(json.loads((data / "truth.json").read_text()))
-    ids, images, half = [], [], []
-    for h, fold in enumerate(a.folds):
-        names, found = images_of(data, data / "detector" / fold)
-        ids, images, half = ids + names, images + found, half + [h] * len(names)
-    old = Pictures(ids, best_scores(images), [second(data, n, ids) for n in a.classifier], truth)
+    old, half = tested_pictures(data, a.folds, a.classifier)
     if a.validation:
-        ids = json.loads((data / "splits/vqa_val.json").read_text())
-        items = load_items(data, ids)
-        folders = [data / "detector" / fold for fold in a.folds]
-        side, device = kinds.settings_of(folders[0])["side"], torch.device("cuda")
-        found = [on_val(folder, items, side, device)[1] for folder in folders]
-        boxes = best_scores(cross_calibrated(as_images(items, found)))
-        others = [second(data, n, ids, "val_") for n in a.classifier]
-        validate(old, Pictures(ids, boxes, others, truth), a.threshold, a.alarms)
+        validate(old, validation_pictures(data, a.folds, a.classifier), a.threshold, a.alarms)
         return
-    half = np.array(half)
-    print(f"{len(ids)} pictures; caught at {a.alarms:.0%} false alarms (right among all alarms)")
+    print(
+        f"{len(old.ids)} pictures; caught at {a.alarms:.0%} false alarms (right among all alarms)"
+    )
     print(f"{'':20} missed  {'weak box':>16} {' + '.join(a.classifier):>20} {'with the box':>18}")
     for finding in FINDINGS:
         k, sick, (box, *more) = old.of(finding, a.threshold)

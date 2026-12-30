@@ -1,11 +1,13 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { possibleOf } from '../lib/classes';
   import { NOTE_LIMIT } from '../lib/contracts';
   import { placeBox } from '../lib/edit';
   import { patientSide, zone, type Box } from '../lib/geometry';
   import { aiFindingOf, originOf, removedFrom, type DoctorFinding, type Origin } from '../lib/review';
   import { isUntrained, ORIGIN_TEXT, placeText, scoreText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
+  import ClassPanel from './ClassPanel.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import LabelPicker from './LabelPicker.svelte';
   import ProblemNote from './ProblemNote.svelte';
@@ -29,6 +31,7 @@
       return { finding, box, place, origin: originOf({ ...finding, box }, ws.ai), source: aiFindingOf(finding, ws.ai), open: ws.selected === finding.id };
     }),
   );
+  const possible = $derived(possibleOf(ws.classes));
   const removed = $derived(removedFrom(ws.edits, ws.ai));
 
   const ORIGIN_ICON: Record<Origin, IconName> = { ai: 'ai', ai_edited: 'pencil', doctor: 'doctor' };
@@ -92,6 +95,10 @@
   </div>
 {:else if ws.detect === 'done' && ws.ai?.findings.length === 0}
   <p class="note"><Icon name="ai" /><span>AI tidak menemukan apa pun. Ini tidak berarti foto normal.</span></p>
+{/if}
+
+{#if possible.length}
+  <p class="note possible"><Icon name="ai" /><span>Mungkin ada, tanpa kotak: <b>{possible.join(', ')}</b>. Lihat klasifikasi di bawah daftar.</span></p>
 {/if}
 
 <section aria-label="Daftar temuan">
@@ -197,6 +204,8 @@
   </ul>
 </section>
 
+<ClassPanel {ws} {onrestart} />
+
 {#if removed.length}
   <section aria-label="Temuan AI yang dihapus">
     <h2 class="title">Temuan AI yang Anda hapus</h2>
@@ -248,6 +257,10 @@
   }
   .warning {
     color: var(--warn);
+  }
+  .possible b {
+    font-weight: 600;
+    color: var(--text);
   }
   progress {
     margin-bottom: 2px;

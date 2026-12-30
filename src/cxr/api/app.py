@@ -25,6 +25,7 @@ from starlette.formparsers import MultiPartParser
 from starlette.middleware.cors import CORSMiddleware
 
 from cxr.api.answerer import Answerer, NoRoom, load_answerer
+from cxr.api.classifier import Classifier, load_classifier
 from cxr.api.detector import Detector, load_detector
 from cxr.api.reviews import (
     NO_PRIORITIES,
@@ -37,10 +38,10 @@ from cxr.api.reviews import (
 )
 from cxr.api.study import NotAnImage, Study, UnsupportedImage, read_study
 from cxr.checker import respond
-from cxr.contracts import DetectorOutput, VlmAnswer, parse_vlm_answer
+from cxr.contracts import Classification, DetectorOutput, VlmAnswer, parse_vlm_answer
 
 MAX_BYTES = 200 * 2**20
-REMEMBERED = 200  # pictures whose boxes are not searched for again
+REMEMBERED = 200  # pictures that the models need not look at again
 ORIGINS = ["http://tauri.localhost", "tauri://localhost", "http://127.0.0.1:1420"]
 # FastAPI resolves annotations by name in the module, so these cannot live in create_app.
 ImageFile = Annotated[UploadFile, File()]
@@ -153,6 +154,7 @@ def create_app(
     saved: Path,
     detector: Detector | None = None,
     answerer: Answerer | None = None,
+    classifier: Classifier | None = None,
 ):
     if len(token) < 16:
         raise ValueError("the token is too short")
@@ -161,18 +163,27 @@ def create_app(
     settings = Revisions(saved / "settings", Priorities)
     detector = detector or load_detector(saved / "detector")
     answerer = answerer or load_answerer(saved / "vlm")
+    classifier = classifier or load_classifier(saved / "classifier")
     one_at_a_time = threading.Lock()  # one graphics card
     seen: OrderedDict[str, DetectorOutput] = OrderedDict()
+    judged: OrderedDict[str, Classification] = OrderedDict()
+
+    def remember(store: OrderedDict, key: str, make):
+        """Keeps the last pictures, so that an answer is about what is on the screen."""
+        if key not in store:
+            store[key] = make()
+        store.move_to_end(key)
+        while len(store) > REMEMBERED:
+            store.popitem(last=False)
+        return store[key]
 
     def detect_with(model: Detector, s: Study) -> DetectorOutput:
-        """Remembers the last pictures, so that an answer is about the boxes on the screen."""
-        if s.study_id not in seen:
-            # The version is kept in every saved review: later nobody could tell which it was.
-            seen[s.study_id] = model.detect(s).model_copy(update={"detector": model.version})
-        seen.move_to_end(s.study_id)
-        while len(seen) > REMEMBERED:
-            seen.popitem(last=False)
-        return seen[s.study_id]
+        # The version is kept in every saved review: later nobody could tell which it was.
+        version = {"detector": model.version}
+        return remember(seen, s.study_id, lambda: model.detect(s).model_copy(update=version))
+
+    def classify_with(model: Classifier, s: Study, found: DetectorOutput) -> Classification:
+        return remember(judged, s.study_id, lambda: model.classify(s, found))
 
     @app.exception_handler(NotAnImage)
     async def _not_an_image(*_):
@@ -200,11 +211,30 @@ def create_app(
 
     @app.get("/health")
     def health():
-        models = {"detector": detector, "vlm": answerer}
+        models = {"detector": detector, "classifier": classifier, "vlm": answerer}
         return {
             "status": "ok",
             "models": {name: m and m.version for name, m in models.items()},
         }
+
+    @app.post("/prepare")
+    def prepare():
+        """Loads the models before they are needed, and says which are ready. Pictures and
+        questions may come meanwhile. MedGemma is last and outside the lock: it takes longest,
+        and the boxes of a picture must not wait for it."""
+        ready = dict.fromkeys(("detector", "classifier", "vlm"), False)
+        for name, model in (("detector", detector), ("classifier", classifier)):
+            if model:
+                with one_at_a_time:
+                    model.prepare()
+                ready[name] = True
+        if answerer:
+            try:
+                answerer.prepare()
+                ready["vlm"] = True
+            except NoRoom:
+                pass  # nobody has asked anything yet. A question makes room, see /analyze
+        return {"ready": ready}
 
     @app.post("/study")
     def study(image: ImageFile):
@@ -238,6 +268,16 @@ def create_app(
             found = detect_with(detector, s)
         return found.model_dump(mode="json")
 
+    @app.post("/classify")
+    def classify(image: ImageFile):
+        """Needs the boxes too: only a finding without one can be "possible"."""
+        s = studies.get(image)
+        if detector is None or classifier is None:
+            return problem(503, "no_model")
+        with one_at_a_time:
+            result = classify_with(classifier, s, detect_with(detector, s))
+        return result.model_dump(mode="json")
+
     @app.post("/analyze")
     def analyze(image: ImageFile, question: Annotated[str, Form(min_length=1, max_length=500)]):
         s = studies.get(image)
@@ -254,13 +294,16 @@ def create_app(
                 text = None
             if text is None:  # after the except block, which would keep a half-loaded model alive
                 detector.make_room()
+                if classifier:
+                    classifier.make_room()
                 text = answerer.generate(s, found, question, n, decided)
             texts.append(text)
             return text
 
         with one_at_a_time:
             found = detect_with(detector, s)
-            checked = respond(attempt, found, question, detector.hits)
+            classes = classify_with(classifier, s, found) if classifier else None
+            checked = respond(attempt, found, question, detector.hits, classes)
         # What the boxes decided is already in contract B's form.
         by_boxes = checked.decided_by == "boxes"
         vlm = checked.answer if by_boxes else parse_vlm_answer(texts[-1])

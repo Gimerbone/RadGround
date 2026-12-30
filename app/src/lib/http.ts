@@ -1,6 +1,6 @@
 import * as v from 'valibot';
-import { checkAnalysis, checkDetector, parse, ServiceError, type ServiceClient } from './client';
-import { ErrorSchema, FILE_LIMIT, HealthSchema, PrioritiesSchema, ReviewSchema, StudySchema, type Priorities, type Review } from './contracts';
+import { checkAnalysis, checkClasses, checkDetector, parse, ServiceError, type ServiceClient } from './client';
+import { ErrorSchema, FILE_LIMIT, HealthSchema, PreparedSchema, PrioritiesSchema, ReviewSchema, StudySchema, type Priorities, type Review } from './contracts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 const SECOND = 1000;
@@ -70,6 +70,8 @@ export function createHttpClient(baseUrl: string, token: string): ServiceClient 
   return {
     health: async (signal) => parse(HealthSchema, await call('/health', TIMEOUT.health, signal, {}, json), '/health'),
 
+    prepare: async (signal) => parse(PreparedSchema, await call('/prepare', TIMEOUT.model, signal, { method: 'POST' }, json), '/prepare'),
+
     study: async (file, signal) => parse(StudySchema, await call('/study', TIMEOUT.file, signal, form(file), json), '/study'),
 
     async render(file, signal) {
@@ -79,6 +81,8 @@ export function createHttpClient(baseUrl: string, token: string): ServiceClient 
     },
 
     detect: async (file, study, signal) => checkDetector(await call('/detect', TIMEOUT.model, signal, form(file), json), study),
+
+    classify: async (file, signal) => checkClasses(await call('/classify', TIMEOUT.model, signal, form(file), json)),
 
     analyze: async (file, question, study, signal) =>
       checkAnalysis(await call('/analyze', TIMEOUT.model, signal, form(file, question), json), study),

@@ -66,6 +66,28 @@ export const DetectorOutputSchema = v.pipe(
   v.check((d) => d.findings.every((f) => f.zone === zone(f.box_xyxy_px as Box, d.height)), 'zone does not match the box'),
 );
 
+/** What the classifier says about one finding in the whole picture. */
+export const ClassScoreSchema = v.strictObject({
+  label: v.picklist(FINDINGS),
+  score: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
+  limit: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
+  /** Above the limit, and the AI shows no box of it. */
+  possible: v.boolean(),
+  /** When tested, `right` of `hints` such hints were right. */
+  right: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  hints: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+
+/** Contract D. A second opinion on the whole picture. It cannot say where a finding is. */
+export const ClassificationSchema = v.pipe(
+  v.strictObject({ image_id: v.string(), classifier: v.pipe(v.string(), v.minLength(1)), findings: v.array(ClassScoreSchema) }),
+  v.check(
+    ({ findings }) => findings.length === FINDINGS.length && findings.every((f, i) => f.label === FINDINGS[i]),
+    'every finding must be there once, in the usual order',
+  ),
+  v.check(({ findings }) => findings.every((f) => f.right <= f.hints && (!f.possible || f.score > f.limit)), 'the numbers contradict each other'),
+);
+
 /** Contract B. */
 export const VlmAnswerSchema = v.strictObject({
   status: v.picklist(['ada', 'tidak_ada', 'tidak_yakin']),
@@ -88,11 +110,12 @@ export const CheckedAnswerSchema = v.strictObject({
   boxes: v.array(FindingSchema),
   flag: v.nullable(v.string()),
   flag_reason: v.nullable(
-    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure', 'explanation_disagrees', 'cannot_judge', 'not_checked']),
+    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure', 'explanation_disagrees', 'possible', 'cannot_judge', 'not_checked']),
   ),
   dropped_ids: v.array(v.string()),
   decided_by: v.picklist(['boxes', 'model']),
   hit_rates: v.array(HitRateSchema),
+  hints: v.array(ClassScoreSchema),
   disclaimer: v.optional(v.string(), DISCLAIMER),
 });
 
@@ -125,6 +148,7 @@ export const AnalysisSchema = v.pipe(
       checked.boxes.every((box) => detector.findings.some((f) => f.id === box.id && sameFinding(f, box))),
     'a checked box is not a detector box',
   ),
+  v.check(({ checked }) => checked.flag_reason !== 'possible' || checked.hints.length > 0, 'a suspicion without a finding'),
   v.check(
     ({ checked }) => (checked.answer?.temuan_id ?? []).every((id) => checked.boxes.some((box) => box.id === id)),
     'the answer cites a box that is not there',
@@ -135,7 +159,12 @@ const modelName = v.nullable(v.pipe(v.string(), v.minLength(1)));
 
 export const HealthSchema = v.strictObject({
   status: v.literal('ok'),
-  models: v.strictObject({ detector: modelName, vlm: modelName }),
+  models: v.strictObject({ detector: modelName, classifier: modelName, vlm: modelName }),
+});
+
+/** Which models are loaded, after `POST /prepare`. */
+export const PreparedSchema = v.strictObject({
+  ready: v.strictObject({ detector: v.boolean(), classifier: v.boolean(), vlm: v.boolean() }),
 });
 
 export const ReviewFindingSchema = v.strictObject({
@@ -247,10 +276,13 @@ export const ErrorSchema = v.object({ code: v.picklist(ERROR_CODES), message: v.
 export type Label = (typeof FINDINGS)[number];
 export type Finding = v.InferOutput<typeof FindingSchema>;
 export type DetectorOutput = v.InferOutput<typeof DetectorOutputSchema>;
+export type ClassScore = v.InferOutput<typeof ClassScoreSchema>;
+export type Classification = v.InferOutput<typeof ClassificationSchema>;
 export type VlmAnswer = v.InferOutput<typeof VlmAnswerSchema>;
 export type CheckedAnswer = v.InferOutput<typeof CheckedAnswerSchema>;
 export type Analysis = v.InferOutput<typeof AnalysisSchema>;
 export type Health = v.InferOutput<typeof HealthSchema>;
+export type Prepared = v.InferOutput<typeof PreparedSchema>;
 export type Tag = v.InferOutput<typeof TagSchema>;
 export type Study = v.InferOutput<typeof StudySchema>;
 export type Review = v.InferOutput<typeof ReviewSchema>;

@@ -6,10 +6,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
+
 from cxr import releases
 from cxr.api.study import Study
 from cxr.contracts import DetectorOutput, build_detector_output
 from cxr.decision import Hits
+
+BLACK = np.zeros((64, 64), np.uint8)  # the first picture is slower, so it is not a real one
 
 
 @dataclass(frozen=True)
@@ -17,6 +21,7 @@ class Detector:
     version: str
     detect: Callable[[Study], DetectorOutput]  # calibrated, and cut at the threshold
     make_room: Callable[[], None] = lambda: None  # leave the graphics card to another model
+    prepare: Callable[[], None] = lambda: None  # load it before the first picture comes
     hits: Hits = field(default_factory=dict)  # how often it finds each finding
 
 
@@ -27,12 +32,15 @@ def load_detector(folder: Path) -> Detector | None:
         return None
     models: list = []
 
-    def detect(study: Study) -> DetectorOutput:
+    def found_in(pixels: np.ndarray) -> list:
         from cxr.detector.infer import find, load
 
         if not models:
             models.extend(load([folder / m for m in release["members"]]))
-        found = find(models, study.pixels, release)
+        return find(models, pixels, release)
+
+    def detect(study: Study) -> DetectorOutput:
+        found = found_in(study.pixels)
         return build_detector_output(
             study.study_id, study.width, study.height, found, study.midline_px
         )
@@ -45,4 +53,10 @@ def load_detector(folder: Path) -> Detector | None:
                 model.to("cpu")
             torch.cuda.empty_cache()
 
-    return Detector(release["version"], detect, make_room, release.get("hits") or {})
+    return Detector(
+        release["version"],
+        detect,
+        make_room,
+        lambda: found_in(BLACK) and None,
+        release.get("hits") or {},
+    )

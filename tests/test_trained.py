@@ -100,7 +100,33 @@ def test_every_picture_gets_its_own_row_in_order(tmp_path, monkeypatch):
     def run(x):
         return x.mean((2, 3)), x
 
-    encoder = encoders.Encoder(run, lambda p: encoders.grey(p, 0, 1) * 255, 2)
+    encoder = encoders.Encoder(torch.nn.Identity(), run, lambda p: encoders.grey(p, 0, 1) * 255, 2)
     out = encoders.extract(encoder, files, tmp_path / "x.npy")
     assert out.shape == (5, 257, 1)
     assert np.allclose(np.load(tmp_path / "x.npy")[:, 0, 0], [0, 10, 20, 30, 40])
+
+
+def test_a_stopped_run_is_continued(tmp_path, monkeypatch):
+    monkeypatch.setattr(torch.Tensor, "to", lambda self, *a, **k: self)
+    files, seen = [], []
+    for n in range(7):
+        files.append(tmp_path / f"{n}.png")
+        Image.fromarray(np.full((8, 8), n + 1, np.uint8)).save(files[-1])
+
+    def run(x):
+        seen.extend(x.mean((1, 2, 3)).round().int().tolist())
+        return x.mean((2, 3)), x
+
+    encoder = encoders.Encoder(torch.nn.Identity(), run, lambda p: encoders.grey(p, 0, 1) * 255, 2)
+    whole = np.array(encoders.extract(encoder, files, tmp_path / "x.npy"))
+    # Stopped in the middle of the third batch: picture 5 was written, picture 6 was not.
+    part = np.load(tmp_path / "x.npy", mmap_mode="r+")
+    part[5:] = 0
+    part.flush()
+    del part
+    seen.clear()
+    again = np.array(encoders.extract(encoder, files, tmp_path / "x.npy"))
+    assert seen == [5, 6, 7]
+    assert (again == whole).all()
+    with pytest.raises(SystemExit, match="another list"):
+        encoders.extract(encoder, files[:6], tmp_path / "x.npy")

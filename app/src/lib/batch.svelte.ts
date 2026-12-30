@@ -3,8 +3,9 @@
  * through the list. Keeps per picture only what the list shows, never pixels or DICOM tags.
  */
 import { arrange, FITS, isFinal, sameLayout, type Case, type Filter, type Layout } from './cases';
+import { possibleOf } from './classes';
 import { ServiceError, type ServiceClient } from './client';
-import type { DetectorOutput, Review, Study } from './contracts';
+import type { Classification, DetectorOutput, Review, Study } from './contracts';
 import { ReadError, type Source } from './files';
 import type { PriorityBook } from './priorities.svelte';
 
@@ -42,6 +43,8 @@ export class Batch {
   /** null: not known yet. */
   hasDetector = $state<boolean | null>(null);
 
+  #hasClassifier = false;
+
   #links: BatchLinks;
   #loop: AbortController | null = null;
   /** The client whose models are known. */
@@ -69,6 +72,7 @@ export class Batch {
       studyId: null,
       warnings: [],
       ai: null,
+      hints: null,
       review: null,
     }));
     this.skipped = skipped;
@@ -158,11 +162,16 @@ export class Batch {
       review: review && summaryOf(review),
       // The AI's version that the doctor worked from. It does not have to be made again.
       ai: review?.ai ?? (known.studyId === study_id ? known.ai : null),
+      hints: known.studyId === study_id ? known.hints : null,
     });
   }
 
   recordAi(number: number, ai: DetectorOutput): void {
     this.#update(number, { ai, state: 'done', problem: '', retry: false });
+  }
+
+  recordClasses(number: number, classes: Classification): void {
+    this.#update(number, { hints: possibleOf(classes) });
   }
 
   recordFailure(number: number, fault: Fault): void {
@@ -268,6 +277,7 @@ export class Batch {
       const { models } = await client.health(signal);
       if (signal.aborted) return false;
       this.hasDetector = models.detector !== null;
+      this.#hasClassifier = this.hasDetector && models.classifier !== null;
       this.#known = client;
       return true;
     } catch {
@@ -290,6 +300,12 @@ export class Batch {
         if (signal.aborted) return;
         if (!this.find(number)!.ai) await this.#detect(number, file, study, client, signal);
         if (signal.aborted) return;
+      }
+      const { review, hints } = this.find(number)!;
+      if (this.#hasClassifier && !review && !hints) {
+        const classes = await client.classify(file, signal);
+        if (signal.aborted) return;
+        this.recordClasses(number, classes);
       }
       this.#update(number, { state: 'done', problem: '', retry: false });
       this.#crashes = 0;

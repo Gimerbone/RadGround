@@ -65,7 +65,13 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 58 | The **ready-made** TorchXRayVision does not go into the app | It notices less than the box model's own weak boxes for every finding but pneumothorax (`second_opinion.md`) |
 | 59 | Its 512-pixel weights are never used | Trained on VinDr-CXR, perhaps on our locked test pictures |
 | 60 | A small classifier on top of RAD-DINO or MedSigLIP was tested, both asked for by the owner | Both notice more than twice as many missed findings as weak boxes. The earlier "a classifier adds nothing" was true only for the ready-made one |
-| 61 | Recommended for the app: RAD-DINO alone, hints at 1% false alarms. The owner decides | Nearly as good as both together, faster, smaller, MIT licence. At 5% false alarms most hints for rare findings would be wrong |
+| 61 | **RAD-DINO goes into the app** as "Mungkin ada", and its scores are shown (owner, 30 December 2026). Hints at 1% false alarms | Nearly as good as together with MedSigLIP, faster, smaller, MIT licence. At 5% false alarms most hints for rare findings would be wrong |
+| 62 | Its score decides alone, without the weak box | Otherwise a number would be on the screen that is not the one that decides. Cost: `second_opinion.md` |
+| 63 | A hint is "tidak_yakin" with the reason `possible` in the answer format, not a fourth status | MedGemma's format stays as it is, and it cannot answer "mungkin ada" by itself |
+| 64 | In the case list, pictures with only a hint stand after those with a box and before those without anything | Nobody has said how urgent a hint is. The doctor's priorities still apply only to boxes |
+| 65 | "Tidak bisa dinilai" keeps its rule from the boxes alone | With hints, 33 of 47 missed pneumothoraces are noticed, so "tidak ditemukan" would be possible for more findings. That is for a doctor to decide |
+| 66 | The models load as soon as the app opens (owner, 30 December 2026): boxes, then classification, then MedGemma | Nobody waits for them later. The cost: about 4 GB of the graphics card is taken while the app is open, also without a question. If it was too full for MedGemma, nothing is said until somebody asks |
+| 67 | MedGemma is stopped as soon as its answer is complete | As published it often writes the same answer twice. That took seconds, and the checker threw the doubled text away and asked again |
 
 ## Owner's answers
 

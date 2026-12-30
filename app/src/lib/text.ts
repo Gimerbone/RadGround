@@ -1,6 +1,6 @@
 /** Wording that more than one component needs, or that follows from data. */
 import { leadOf, needsCheck, topLabels, type Case, type Filter } from './cases';
-import { FINDINGS, type CheckedAnswer, type Finding, type Label, type Level, type Levels, type Study, type VlmAnswer } from './contracts';
+import { FINDINGS, type CheckedAnswer, type ClassScore, type Finding, type Label, type Level, type Levels, type Study, type VlmAnswer } from './contracts';
 import type { Origin } from './review';
 
 const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string> = {
@@ -13,6 +13,7 @@ const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string
   side_mismatch: 'Sisi yang disebut jawaban berbeda dari sisi kotak yang dirujuk.',
   model_unsure: 'Model tidak yakin dengan jawabannya.',
   explanation_disagrees: 'Penjelasan MedGemma berlawanan dengan kotak AI. Jawabannya tetap mengikuti kotak.',
+  possible: 'Klasifikasi seluruh foto mencurigainya, tetapi tidak ada kotak. AI tidak tahu lokasinya, jadi periksa sendiri fotonya.',
   cannot_judge: 'AI penanda jarang atau tidak pernah menemukan jenis ini. Tidak ada kotak bukan berarti tidak ada kelainan.',
   not_checked: 'Pertanyaan ini di luar 14 jenis temuan AI penanda, jadi jawaban MedGemma tidak bisa dicocokkan dengan kotak.',
 };
@@ -34,6 +35,8 @@ export const headingOf = ({ answer, flag_reason, decided_by }: CheckedAnswer) =>
     ? 'Tidak ada jawaban'
     : flag_reason === 'contradicts_itself'
       ? 'Tidak jelas'
+      : flag_reason === 'possible'
+        ? 'Mungkin ada'
       : (decided_by === 'boxes' ? BOXES_TEXT : STATUS_TEXT)[answer.status];
 
 const BOXES_TEXT: Record<VlmAnswer['status'], string> = {
@@ -42,16 +45,20 @@ const BOXES_TEXT: Record<VlmAnswer['status'], string> = {
   tidak_yakin: 'Tidak bisa dinilai',
 };
 
-export const DECIDED_TEXT: Record<CheckedAnswer['decided_by'], string> = {
-  boxes: 'Ditentukan dari kotak AI',
-  model: 'Dijawab MedGemma, tanpa kotak AI',
-};
+export const decidedText = ({ decided_by, hints }: CheckedAnswer): string =>
+  decided_by === 'model' ? 'Dijawab MedGemma, tanpa kotak AI' : hints.length ? 'Ditentukan dari kotak dan klasifikasi AI' : 'Ditentukan dari kotak AI';
 
 /** What "no box" is worth. */
 export const hitRateText = ({ label, found, images }: CheckedAnswer['hit_rates'][number]) =>
   label === null
-    ? `Saat diuji, AI menandai sesuatu pada ${found} dari ${images} foto yang ada kelainannya.`
-    : `Saat diuji, AI menemukan ${label} pada ${found} dari ${images} foto yang memilikinya.`;
+    ? `Saat diuji, AI penanda menemukan sesuatu pada ${found} dari ${images} foto yang ada kelainannya.`
+    : `Saat diuji, AI penanda menemukan ${label} pada ${found} dari ${images} foto yang memilikinya.`;
+
+/** What a suspicion is worth. */
+export const hintRateText = ({ label, right, hints }: ClassScore) =>
+  `Saat diuji, ${Math.round((100 * right) / hints)}% dugaan ${label} seperti ini benar (${right} dari ${hints}).`;
+
+export const CLASS_MARK = { boxed: 'Ada kotak AI', possible: 'Mungkin ada, tanpa kotak' } as const;
 
 const STATUS_TEXT: Record<VlmAnswer['status'], string> = {
   ada: 'Ada',
@@ -131,8 +138,10 @@ export function caseText(c: Case, levels: Levels): CaseText {
     return { summary: labels.join(', ') || nothing, by: 'doctor', state, place: ai, check };
   }
   if (!c.ai) return { summary: '', by: null, state: c.state === 'done' ? 'Belum ditinjau' : PHASE_TEXT[c.state], place: '', check };
+  const found = topLabels(c, levels).join(', ');
+  const maybe = c.hints?.length ? `ungkin ${c.hints.join(', ')}` : '';
   return {
-    summary: topLabels(c, levels).join(', ') || 'AI tidak menemukan kelainan',
+    summary: maybe ? (found ? `${found}; m${maybe}` : `M${maybe}`) : found || 'AI tidak menemukan kelainan',
     by: 'ai',
     state: ai ? `${ai}, ${c.ai.findings.length} temuan` : 'Diperiksa AI',
     place: lead?.level ? `Prioritas ${LEVEL_TEXT[lead.level].toLowerCase()}` : '',
@@ -184,6 +193,13 @@ export function searchLabels(query: string): Label[] {
     return words.every((word) => names.some((name) => name.includes(word)));
   });
 }
+
+/** How long an answer takes, and why. */
+export const WAIT_TEXT = {
+  cold: 'Biasanya 3 sampai 10 detik. Pertanyaan pertama lebih lama, karena model disiapkan dulu.',
+  loading: 'Model bahasa masih disiapkan, jadi jawaban ini bisa lebih lama.',
+  ready: 'Biasanya 3 sampai 10 detik.',
+} as const;
 
 export const EXAMPLE_QUESTIONS = [
   'Kelainan apa yang tampak pada foto ini?',

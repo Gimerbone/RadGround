@@ -1,8 +1,10 @@
-"""MedGemma inside the service. PyTorch is only imported when the first question comes."""
+"""MedGemma inside the service. PyTorch is only imported when it is needed."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +25,7 @@ class Answerer:
     # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid. The
     # last argument is what the boxes decided, or None when the model has to answer by itself.
     generate: Callable[[Study, DetectorOutput, str, int, VlmAnswer | None], str]
+    prepare: Callable[[], None] = lambda: None  # load it before the first question comes
 
 
 def graphics_card() -> str:
@@ -33,12 +36,38 @@ def graphics_card() -> str:
     return "cuda"
 
 
+@contextmanager
+def _full_means_no_room() -> Iterator[None]:
+    import pandas  # noqa: F401  (must be imported before torch on Windows)
+    import torch
+
+    try:
+        yield
+    except torch.OutOfMemoryError:
+        torch.cuda.empty_cache()
+        raise NoRoom from None
+
+
 def load_answerer(folder: Path) -> Answerer | None:
     """``None`` while no version is stored. Written by ``cxr.vlm.release``."""
     release = releases.current(folder)
     if release is None:
         return None
     loaded: list = []
+    loading = threading.Lock()  # a question can come while it is being prepared
+
+    def ready():
+        from cxr.vlm.infer import load
+
+        with loading:
+            if not loaded:
+                adapter = release["adapter"] and folder / release["adapter"]
+                loaded.append(load(folder / release["model"], adapter, graphics_card()))
+            return loaded[0]
+
+    def prepare() -> None:
+        with _full_means_no_room():
+            ready()
 
     def generate(
         study: Study,
@@ -47,18 +76,9 @@ def load_answerer(folder: Path) -> Answerer | None:
         attempt: int,
         decided: VlmAnswer | None = None,
     ) -> str:
-        import pandas  # noqa: F401  (must be imported before torch on Windows)
-        import torch
+        with _full_means_no_room():
+            from cxr.vlm.infer import answer
 
-        from cxr.vlm.infer import answer, load
+            return answer(ready(), study.pixels, question, found, attempt, decided)
 
-        try:
-            if not loaded:
-                adapter = release["adapter"] and folder / release["adapter"]
-                loaded.append(load(folder / release["model"], adapter, graphics_card()))
-            return answer(loaded[0], study.pixels, question, found, attempt, decided)
-        except torch.OutOfMemoryError:
-            torch.cuda.empty_cache()
-            raise NoRoom from None
-
-    return Answerer(release["version"], generate)
+    return Answerer(release["version"], generate, prepare)

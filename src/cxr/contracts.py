@@ -1,10 +1,10 @@
-"""Contracts A (detector) and B (MedGemma) from the handoff, section 3."""
+"""Contracts A (detector) and B (MedGemma) from the handoff, section 3, and D (classifier)."""
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -78,6 +78,60 @@ def build_detector_output(
         )
     return DetectorOutput(
         image_id=image_id, width=width, height=height, midline_px=midline, findings=findings
+    )
+
+
+class ClassScore(_Strict):
+    """What the classifier says about one finding."""
+
+    label: Literal[FINDINGS]  # type: ignore[valid-type]
+    score: float = Field(ge=0, le=1)  # calibrated: of pictures with this score, so many have it
+    limit: float = Field(ge=0, le=1)  # above it, a finding without a box is "possible"
+    possible: bool
+    right: int = Field(ge=0)  # when tested, so many of ...
+    hints: int = Field(gt=0)  # ... these "possible" were right
+
+
+class Classification(_Strict):
+    """Contract D. A second opinion on the whole picture. It cannot say where a finding is."""
+
+    image_id: str
+    classifier: str = Field(min_length=1, max_length=200)
+    findings: list[ClassScore]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Classification:
+        if tuple(f.label for f in self.findings) != FINDINGS:
+            raise ValueError("every finding must be there once, in the usual order")
+        for f in self.findings:
+            if f.right > f.hints or (f.possible and f.score <= f.limit):
+                raise ValueError(f"{f.label}: the numbers contradict each other")
+        return self
+
+
+def build_classification(
+    classifier: str,
+    scores: Mapping[str, float],
+    limits: Mapping[str, float],
+    tested: Mapping[str, Sequence[int]],
+    detector: DetectorOutput,
+) -> Classification:
+    """``tested``: finding -> (right hints, all hints). Only a finding without a box is a hint."""
+    boxed = {f.label for f in detector.findings}
+    return Classification(
+        image_id=detector.image_id,
+        classifier=classifier,
+        findings=[
+            ClassScore(
+                label=f,
+                score=scores[f],
+                limit=limits[f],
+                possible=scores[f] > limits[f] and f not in boxed,
+                right=tested[f][0],
+                hints=tested[f][1],
+            )
+            for f in FINDINGS
+        ],
     )
 
 

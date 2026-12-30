@@ -17,7 +17,14 @@ sys.path.insert(0, str(HERE.parents[2] / "src"))
 
 from cxr import geometry  # noqa: E402
 from cxr.checker import DISCLAIMER, CheckedAnswer, answer_and_check, respond  # noqa: E402
-from cxr.contracts import DetectorOutput, VlmAnswer, build_detector_output, parse_vlm_answer  # noqa: E402
+from cxr.contracts import (  # noqa: E402
+    Classification,
+    DetectorOutput,
+    VlmAnswer,
+    build_classification,
+    build_detector_output,
+    parse_vlm_answer,
+)
 from cxr.decision import ANY  # noqa: E402
 from cxr.labels import _ALIASES, FINDINGS  # noqa: E402
 
@@ -54,12 +61,29 @@ BOXES_DECIDE = {
     "cannot_judge": ("Apakah ada pneumotoraks?", ""),
     "not_checked": ("Apakah ada patah tulang rusuk?", "Tulang tampak utuh."),
 }
+# Here the classifier suspects something too.
+SUSPECTED = {
+    "possible": ("Apakah ada atelektasis?", ""),
+    "possible_too": ("Kelainan apa yang tampak pada foto ini?", "Sudut kanan bawah tumpul."),
+}
+SCORES = {"Pleural effusion": 0.92, "Cardiomegaly": 0.88, "Nodule/Mass": 0.35, "Atelectasis": 0.31,
+          "Lung Opacity": 0.22, "Pleural thickening": 0.18, "Pneumothorax": 0.01}  # fmt: skip
+LIMITS = {"Atelectasis": 0.09, "Pneumothorax": 0.08}
+
+
+def classification(detector):
+    scores = {f: SCORES.get(f, 0.04) for f in FINDINGS}
+    limits = {f: LIMITS.get(f, 0.5) for f in FINDINGS}
+    tested = {f: (27, 85) if f == "Atelectasis" else (50, 100) for f in FINDINGS}
+    return build_classification("uji-1", scores, limits, tested, detector)
+
+
 HITS = {"Pulmonary fibrosis": (288, 826), "Pneumothorax": (0, 47), ANY: (3127, 3540)}
 
 
-def by_boxes(detector, question, status, text, why, ids=()):
+def by_boxes(detector, question, status, text, why, ids=(), classes=None):
     raw = json.dumps({"status": status, "jawaban": text, "alasan": why, "temuan_id": list(ids)})
-    checked = respond(lambda *_: raw, detector, question, HITS)
+    checked = respond(lambda *_: raw, detector, question, HITS, classes)
     return {
         "detector": detector.model_dump(mode="json"),
         "vlm": checked.answer and checked.answer.model_dump(mode="json"),
@@ -67,10 +91,11 @@ def by_boxes(detector, question, status, text, why, ids=()):
     }
 
 
-def analysis(case, midline):
+def analysis(case, midline, suspected=False):
     detector = build_detector_output("sintetis", 2336, 2836, DETECTIONS, midline)
     if len(case) == 2:
-        return by_boxes(detector, case[0], "tidak_ada", "Tidak.", case[1])
+        classes = classification(detector) if suspected else None
+        return by_boxes(detector, case[0], "tidak_ada", "Tidak.", case[1], classes=classes)
     question, status, text, ids = case
     raw = json.dumps({"status": status, "jawaban": text, "alasan": "a", "temuan_id": ids})
     vlm = parse_vlm_answer(raw)
@@ -94,6 +119,7 @@ DEMO_ANSWERS = [
     ("Apakah ada pembesaran jantung?", "Bayangan jantung tampak normal."),
     ("Di mana letak nodul?", "Tampak bayangan bulat kecil di paru kanan."),
     ("Kelainan apa yang tampak pada foto ini?", "Tampak pula konsolidasi."),
+    ("Apakah ada atelektasis?", ""),
     ("Apakah ada pneumotoraks?", ""),
     ("Apakah ada fibrosis paru?", "Corakan paru tampak dalam batas wajar."),
     ("Apakah ada patah tulang rusuk?", "Tulang rusuk tampak utuh."),
@@ -102,14 +128,19 @@ DEMO_ANSWERS = [
 
 def demo():
     detector = build_detector_output("demo", 1000, 1200, DEMO_DETECTIONS, 502.0)
+    classes = classification(detector)
     answers = []
     for question, why in DEMO_ANSWERS:
         text = "Tidak tampak patah tulang rusuk."
-        body = by_boxes(detector, question, "tidak_ada", text, why and f"[Demo] {why}")
+        body = by_boxes(detector, question, "tidak_ada", text, why and f"[Demo] {why}", classes=classes)
         for answer in (body["vlm"], body["checked"]["answer"]):
             answer["jawaban"] = f"[Demo] {answer['jawaban']}"
         answers.append({"question": question, "analysis": body})
-    return {"detector": detector.model_dump(mode="json"), "answers": answers}
+    return {
+        "detector": detector.model_dump(mode="json"),
+        "classification": classes.model_dump(mode="json"),
+        "answers": answers,
+    }
 
 
 def geometry_cases(n=400):
@@ -136,9 +167,15 @@ fixtures = {
     "disclaimer": DISCLAIMER,
     "schemas": {
         m.__name__: m.model_json_schema(mode="serialization")
-        for m in (DetectorOutput, VlmAnswer, CheckedAnswer)
+        for m in (DetectorOutput, Classification, VlmAnswer, CheckedAnswer)
     },
-    "analyses": {k: analysis(c, 1190.5 if i % 2 else None) for i, (k, c) in enumerate((CASES | BOXES_DECIDE).items())},
+    "analyses": {
+        k: analysis(c, 1190.5 if i % 2 else None, k in SUSPECTED)
+        for i, (k, c) in enumerate((CASES | BOXES_DECIDE | SUSPECTED).items())
+    },
+    "classification": classification(
+        build_detector_output("sintetis", 2336, 2836, DETECTIONS, None)
+    ).model_dump(mode="json"),
     "geometry": geometry_cases(),
 }
 (HERE / "contracts.json").write_text(

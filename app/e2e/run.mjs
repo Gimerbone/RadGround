@@ -140,7 +140,7 @@ prepare();
 const server = inApp ? null : await preview({ root: path('..'), logLevel: 'error' });
 const wanted = process.argv[3];
 for (const [name, flow] of Object.entries(flows)) {
-  if (wanted ? name !== wanted : name === 'the real models') continue;
+  if (wanted ? name !== wanted : name.startsWith('the real models')) continue;
   console.log(name);
   rmSync(SAVED, { recursive: true, force: true }); // each story starts without reviews
   rmSync(APP_DATA, { recursive: true, force: true }); // and without recent files

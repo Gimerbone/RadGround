@@ -24,7 +24,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from cxr.contracts import DetectorOutput, Finding, VlmAnswer, parse_vlm_answer
+from cxr.contracts import (
+    Classification,
+    ClassScore,
+    DetectorOutput,
+    Finding,
+    VlmAnswer,
+    parse_vlm_answer,
+)
 from cxr.decision import Decision, HitRate, Hits, decide
 from cxr.labels import mentioned_findings
 
@@ -42,6 +49,7 @@ Reason = Literal[
     "zone_mismatch",
     "model_unsure",
     "explanation_disagrees",
+    "possible",
     "cannot_judge",
     "not_checked",
 ]
@@ -60,6 +68,7 @@ class CheckedAnswer(BaseModel):
     dropped_ids: list[str]
     decided_by: Literal["boxes", "model"] = "model"
     hit_rates: list[HitRate] = []
+    hints: list[ClassScore] = []  # suspected by the classifier, without a box
     disclaimer: str = DISCLAIMER
 
 
@@ -215,7 +224,7 @@ def _reason_problem(decision: Decision, reason: str, detector: DetectorOutput) -
 
 def _decided(decision: Decision, reason: str, detector: DetectorOutput) -> CheckedAnswer:
     if decision.answer.status == "tidak_yakin":
-        problem: Reason | None = "cannot_judge"
+        problem: Reason | None = "possible" if decision.hints else "cannot_judge"
     else:
         problem = _reason_problem(decision, reason, detector)
     return CheckedAnswer(
@@ -227,6 +236,7 @@ def _decided(decision: Decision, reason: str, detector: DetectorOutput) -> Check
         dropped_ids=[],
         decided_by="boxes",
         hit_rates=decision.hit_rates,
+        hints=decision.hints,
     )
 
 
@@ -235,14 +245,16 @@ def respond(
     detector: DetectorOutput,
     question: str,
     hits: Hits,
+    classes: Classification | None = None,
     max_tries: int = 2,
 ) -> CheckedAnswer:
     """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason.
 
     Without a valid reason the answer of the boxes still stands. When the boxes cannot judge,
-    MedGemma is not asked: its reason would sound like an answer.
+    MedGemma is not asked: its reason would sound like an answer. Nor does it hear about what only
+    the classifier suspects, because it should describe what is in the boxes.
     """
-    decision = decide(question, detector, hits)
+    decision = decide(question, detector, hits, classes)
     if decision is None:
         result = answer_and_check(lambda n: generate(n, None), detector, question, max_tries)
         if result.answer is None or result.flag_reason in _ABOUT_THE_WORDS:
@@ -253,8 +265,9 @@ def respond(
         return result.model_copy(update=update)
     if decision.answer.status == "tidak_yakin":
         return _decided(decision, "", detector)
+    boxes_only = decide(question, detector, hits).answer
     for attempt in range(max_tries):
-        parsed = parse_vlm_answer(generate(attempt, decision.answer))
+        parsed = parse_vlm_answer(generate(attempt, boxes_only))
         if parsed is not None:
             return _decided(decision, parsed.alasan.strip(), detector)
     return _decided(decision, "", detector)

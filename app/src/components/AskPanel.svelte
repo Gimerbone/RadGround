@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { QUESTION_LIMIT } from '../lib/contracts';
   import { DEMO_QUESTIONS } from '../lib/demo';
-  import { DECIDED_TEXT, EXAMPLE_QUESTIONS, flagOf, headingOf, hitRateText, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText } from '../lib/text';
+  import { decidedText, EXAMPLE_QUESTIONS, flagOf, headingOf, hintRateText, hitRateText, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText, WAIT_TEXT } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon from './Icon.svelte';
   import ProblemNote from './ProblemNote.svelte';
@@ -67,7 +67,7 @@
   {/if}
   {#if ws.asking}
     <progress aria-label="Menyusun jawaban"></progress>
-    <p class="soft">Biasanya 5 sampai 15 detik. Pertanyaan pertama lebih lama, karena model disiapkan dulu.</p>
+    <p class="soft">{WAIT_TEXT[ws.demo ? 'ready' : ws.warm]}</p>
     <button type="button" onclick={ws.stopAsking}>Batalkan</button>
   {:else}
     <button class="primary" disabled={!ws.canAsk || !question.trim()}>Tanyakan</button>
@@ -89,8 +89,9 @@
       <p class="soft">{ws.answer.question}</p>
       <p class="status">{headingOf(checked)}</p>
       {#if checked.answer}
-        <p class="soft">{DECIDED_TEXT[checked.decided_by]}</p>
+        <p class="soft">{decidedText(checked)}</p>
         <p>{checked.answer.jawaban}</p>
+        {#each checked.hints as hint (hint.label)}<p class="soft">{hintRateText(hint)}</p>{/each}
         {#each checked.hit_rates as rate (rate.label)}<p class="soft">{hitRateText(rate)}</p>{/each}
         {#if checked.answer.alasan.trim()}<p class="reason"><b>Penjelasan MedGemma:</b> {checked.answer.alasan}</p>{/if}
         {#if checked.dropped_ids.length}<p class="soft">Rujukan yang tidak dipakai: {checked.dropped_ids.join(', ')}</p>{/if}

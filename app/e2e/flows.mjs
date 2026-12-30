@@ -351,6 +351,58 @@ export const flows = {
     await stop();
   },
 
+  async 'the second opinion'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' }, { width: 1920, height: 1000 });
+    await load(page, file('rahasia_uji.dcm'));
+    const classes = page.getByRole('region', { name: 'Klasifikasi seluruh foto' });
+    await classes.locator('li').first().waitFor();
+    check('the boxes are untouched', (await page.locator('.row').count()) === 3 && !(await status(page)).includes('belum disimpan'));
+    check('said above the list', (await page.locator('.note.possible').innerText()).includes('Atelectasis'));
+    const first = await classes.locator('li').first().innerText();
+    check('the suspicion comes first, with what it is worth', first.startsWith('Atelectasis') && first.includes('27 dari 85'), first);
+    check('five of fourteen', (await classes.locator('li').count()) === 5);
+    await shot(page, '19-classes');
+    await classes.getByRole('button', { name: 'Tampilkan semua 14 jenis' }).click();
+    check('all of them', (await classes.locator('li').count()) === 14);
+    check('nothing sticks out', await classes.evaluate((e) => e.scrollWidth <= e.clientWidth));
+    await shot(page, '19-classes-all');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    await page.getByLabel('Pertanyaan tentang foto ini').fill('Apakah ada atelektasis?');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.flag');
+    check('"Mungkin ada"', (await page.innerText('.answer .status')) === 'Mungkin ada');
+    await shot(page, '19-classes-answer');
+    await stop();
+  },
+
+  /** The same models for someone who takes their time: everything is loaded before it is needed. */
+  async 'the real models, loaded early'({ open, repo, file, check }) {
+    const start = Date.now();
+    const { page, stop } = await open({ CXR_HOME: repo });
+    const since = (from) => ((Date.now() - from) / 1000).toFixed(1);
+    console.log('       the app is open after', since(start), 's');
+    const prepared = await page.waitForResponse((r) => r.url().endsWith('/prepare') && r.request().method() === 'POST', { timeout: 120000 });
+    console.log('       all models are ready after', since(start), 's');
+    const { ready } = await prepared.json();
+    check('boxes, classification and MedGemma are loaded', ready.detector && ready.classifier && ready.vlm, JSON.stringify(ready));
+    let from = Date.now();
+    await load(page, file('rahasia_uji.dcm'));
+    await page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan apa pun/ }).waitFor({ timeout: 90000 });
+    console.log('       boxes after', since(from), 's, the first time');
+    await page.getByRole('region', { name: 'Klasifikasi seluruh foto' }).locator('li').first().waitFor({ timeout: 90000 });
+    console.log('       with the classification after', since(from), 's');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    for (const question of ['Apakah ada efusi pleura?', 'Apakah jantung membesar?']) {
+      await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
+      from = Date.now();
+      await page.keyboard.press('Enter');
+      await page.locator('.answer', { hasText: question }).or(page.locator('.content [role=alert]')).first().waitFor({ timeout: 90000 });
+      console.log('       answer after', since(from), 's');
+      check(question, await page.locator('.answer .status').isVisible(), await page.innerText('.content'));
+    }
+    await stop();
+  },
+
   /** The models that the app really uses, on a synthetic picture. Nothing is saved here: that would
    * go to the reviews of the real doctors. */
   async 'the real models'({ open, repo, file, check, shot }) {
@@ -363,6 +415,9 @@ export const flows = {
     const found = page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan apa pun/ });
     await load(page, file('rahasia_uji.dcm'));
     console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, the first time');
+    const classes = page.getByRole('region', { name: 'Klasifikasi seluruh foto' });
+    console.log('       classification', await seconds(() => classes.locator('li').first().waitFor({ timeout: 90000 })), 's later, the first time');
+    check('five findings of the whole picture', (await classes.locator('li').count()) >= 5);
     await shot(page, '70-real-findings');
     const warned = await page.getByText('Model penanda belum dilatih').count();
 
@@ -380,9 +435,10 @@ export const flows = {
     await page.getByRole('tab', { name: 'Temuan' }).click();
     await page.waitForFunction(() => document.querySelector('header p')?.innerText.startsWith('Foto PNG'));
     console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, while MedGemma has the graphics card');
+    console.log('       classification', await seconds(() => classes.locator('li').first().waitFor({ timeout: 90000 })), 's later');
     await page.getByRole('button', { name: 'Pengaturan' }).click();
     await shot(page, '74-real-settings');
-    const [boxes, answers] = await page.locator('dialog dd').allInnerTexts();
+    const [boxes, , answers] = await page.locator('dialog dd').allInnerTexts();
     check('a warning about the boxes only when they need one', warned === (boxes.includes('untrained') ? 1 : 0), boxes);
     check('and about the answers', warnedToo === (answers.includes('untrained') ? 1 : 0), answers);
     await stop();
@@ -395,11 +451,13 @@ export const flows = {
     await page.getByRole('button', { name: 'Buka demo' }).click();
     await page.waitForSelector('.row');
     check('labelled', (await page.innerText('header')).includes('Demo: gambar dan temuan buatan'));
+    await page.waitForSelector('text=Mungkin ada, tanpa kotak: Atelectasis');
     await shot(page, '17-demo');
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     const answers = [
       ['Apakah ada efusi pleura?', 'Ditemukan'],
       ['Apakah ada pembesaran jantung?', 'Ditemukan', 'Penjelasan MedGemma berlawanan'],
+      ['Apakah ada atelektasis?', 'Mungkin ada', 'AI tidak tahu lokasinya'],
       ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Tidak ada kotak bukan berarti tidak ada kelainan'],
       ['Apakah ada fibrosis paru?', 'Tidak ditemukan'],
       ['Apakah ada patah tulang rusuk?', 'Tidak ada', 'di luar 14 jenis temuan'],
@@ -702,6 +760,7 @@ export const flows = {
     await shot(page, '41-broken');
     const side = await caseRow(page, 23).textContent();
     check('a side view stands on top with its AI findings', /AI 0,/.test(side) && side.includes('bukan tampak depan'), side);
+    check('a suspicion without a box is in the list', (await caseRow(page, 6).textContent()).includes('Mungkin Pneumothorax'), await caseRow(page, 6).textContent());
     check('nothing found is not called normal', /AI tidak menemukan kelainan/.test(await panel()) && !/normal/i.test(await panel()));
 
     // Keyboard, and the unsaved-work guard.

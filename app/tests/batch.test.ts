@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Batch } from '../src/lib/batch.svelte';
 import { ServiceError, type ServiceClient } from '../src/lib/client';
-import type { DetectorOutput, Priorities, PrioritiesInput, Review, Study } from '../src/lib/contracts';
+import type { Classification, DetectorOutput, Priorities, PrioritiesInput, Review, Study } from '../src/lib/contracts';
 import { sourceOf } from '../src/lib/files';
 import { PriorityBook } from '../src/lib/priorities.svelte';
 import python from './fixtures/contracts.json';
@@ -31,9 +31,10 @@ function gate<T>() {
   return { promise, open, fail };
 }
 
-function setup(count = 4, detector: string | null = 'd1') {
+function setup(count = 4, detector: string | null = 'd1', classifier: string | null = null) {
   const makeClient = () => ({
-    health: vi.fn(async () => ({ status: 'ok' as const, models: { detector, vlm: null } })),
+    health: vi.fn(async () => ({ status: 'ok' as const, models: { detector, classifier, vlm: null } })),
+    prepare: vi.fn(),
     study: vi.fn(async (blob: Blob) => studyOf(nameOf(blob))),
     detect: vi.fn(async (_: Blob, study: Study) => ({ ...base, image_id: study.study_id })),
     priorities: vi.fn(async () => NONE),
@@ -42,6 +43,7 @@ function setup(count = 4, detector: string | null = 'd1') {
       revision: base_revision + 1,
       saved_at: '2026-12-29T08:00:00Z',
     })),
+    classify: vi.fn(async () => python.classification as Classification),
     render: vi.fn(),
     analyze: vi.fn(),
     saveReview: vi.fn(),
@@ -287,7 +289,7 @@ describe('without a detector', () => {
     start();
     await settle();
     const better = makeClient();
-    better.health.mockResolvedValue({ status: 'ok', models: { detector: 'neu', vlm: null as never } });
+    better.health.mockResolvedValue({ status: 'ok', models: { detector: 'neu', classifier: null, vlm: null as never } });
     service.current = better;
     batch.serviceReady();
     await settle();
@@ -391,5 +393,39 @@ describe('priorities', () => {
     await priorities.load();
     expect(priorities.state).toBe('failed');
     expect(priorities.problem).not.toBe('');
+  });
+});
+
+describe('the second opinion', () => {
+  it('is asked for every picture without a review, after its boxes', async () => {
+    const { batch, start, first } = setup(3, 'd1', 'k1');
+    const review = { status: 'final', findings: [], ai: base } as unknown as Review;
+    first.study.mockImplementation(async (blob) => studyOf(nameOf(blob), nameOf(blob) === '2.png' ? { review } : {}));
+    start();
+    await vi.waitFor(() => expect(batch.run).toBe('done'));
+    expect(first.classify).toHaveBeenCalledTimes(2);
+    expect(first.detect.mock.invocationCallOrder[0]).toBeLessThan(first.classify.mock.invocationCallOrder[0]!);
+    expect(batch.cases.map((c) => c.hints)).toEqual([['Atelectasis'], null, ['Atelectasis']]);
+  });
+
+  it('is not asked for while it or the detector is missing', async () => {
+    for (const [detector, classifier] of [['d1', null], [null, 'k1']] as const) {
+      const { batch, start, first } = setup(2, detector, classifier);
+      start();
+      await vi.waitFor(() => expect(batch.run).toBe('done'));
+      expect(first.classify).not.toHaveBeenCalled();
+      expect(batch.cases[0]).toMatchObject({ state: 'done', hints: null });
+    }
+  });
+
+  it('that fails can be tried again, and the boxes stay', async () => {
+    const { batch, start, first } = setup(1, 'd1', 'k1');
+    first.classify.mockRejectedValueOnce(new ServiceError('server'));
+    start();
+    await vi.waitFor(() => expect(batch.cases[0]).toMatchObject({ state: 'failed', retry: true }));
+    expect(batch.cases[0]!.ai).not.toBeNull();
+    batch.retryFailed();
+    await vi.waitFor(() => expect(batch.cases[0]).toMatchObject({ state: 'done', hints: ['Atelectasis'] }));
+    expect(first.detect).toHaveBeenCalledTimes(1);
   });
 });

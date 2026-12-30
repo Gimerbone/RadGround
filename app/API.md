@@ -15,7 +15,7 @@ The app starts the service itself:
   hold no image, file name, tag, question or answer.
 - The service ends when its stdin closes, so it cannot outlive the app.
 - The page gets port and token from the app's own command `connect_service`, which only the app's page may call.
-- Models load on first use. `/health`, `/study` and `/render` never wait for them.
+- Models load with `/prepare`, or else on first use. `/health`, `/study` and `/render` never wait for them.
 
 ## Rules for every request
 
@@ -42,10 +42,17 @@ The app starts the service itself:
 ## GET /health
 
 ```json
-{"status": "ok", "models": {"detector": null, "vlm": null}}
+{"status": "ok", "models": {"detector": null, "classifier": null, "vlm": null}}
 ```
 
 A model is a name with version, or `null` while there is none. A name with `untrained` in it makes the app warn.
+
+## POST /prepare
+
+No body -> `{"ready": {"detector": true, "classifier": true, "vlm": true}}` once the models are loaded. The app calls it as soon as
+the service runs, so that the first picture and question do not have to wait. Order: boxes, classification, MedGemma. Meanwhile
+every other request works, and a picture never waits for MedGemma. `false`: not installed, or no room on the graphics card for
+MedGemma. Calling it is optional: a model that is not loaded yet loads when it is needed.
 
 ## POST /study
 
@@ -82,6 +89,21 @@ Reads one file. Fast, no model.
 in every saved review. 503 `no_model` while no version is stored. The service remembers the boxes of the last 200 pictures, so
 that an answer is about the boxes on the screen.
 
+## POST /classify
+
+`image` -> `Classification` (contract D), the second opinion on the whole picture. 503 `no_model` until the detector and the
+classifier both exist: it looks for the boxes first if `/detect` was not called. Remembered like the boxes.
+
+```json
+{"image_id": "...", "classifier": "rad-dino-20261230", "findings": [
+  {"label": "Atelectasis", "score": 0.31, "limit": 0.09, "possible": true, "right": 27, "hints": 85}
+]}
+```
+
+- `findings` holds all 14, always in the same order. `score` is the share of test pictures with such a score that had the finding.
+- `possible`: the score is above `limit` and there is no box of this finding. In the test `right` of `hints` such hints were right.
+- It says nothing about where, and it is not part of a review.
+
 ## POST /analyze
 
 `image` and `question` (1 to 500 characters) -> contracts A, B and C together:
@@ -91,6 +113,8 @@ Numbers are not rounded: the app recomputes `side` and `zone` from the box.
 - **`checked.decided_by` is `boxes` for questions about the 14 findings.** `status` and `jawaban` then come from the boxes
   (`cxr/decision.py`) and only `alasan` from MedGemma; `vlm` repeats this answer. No box means `tidak_ada`, or `tidak_yakin`
   with `cannot_judge` for findings that the box model shows on fewer than 1 in 5 of the pictures that have them.
+- **Without a box, but `possible` in `/classify`:** `tidak_yakin` with the reason `possible`, which the app shows as "Mungkin ada".
+  `checked.hints` holds what the classifier said, also when the question has boxes of other findings. `alasan` stays empty.
 - `checked.hit_rates` says what a missing box is worth: `{"label": "Pulmonary fibrosis", "found": 288, "images": 826}`, `label`
   `null` for a question about any finding. Empty when everything asked about was found.
 - It is `model` for every other question. MedGemma then answers alone, always with a flag (`not_checked` if nothing

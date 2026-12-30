@@ -6,8 +6,10 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -15,7 +17,8 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from cxr.api import app as service
-from cxr.contracts import build_detector_output
+from cxr.contracts import build_classification, build_detector_output
+from cxr.labels import FINDINGS
 from test_dicom import make
 
 TOKEN = "t" * 32
@@ -125,7 +128,7 @@ def test_only_the_app_gets_in(tmp_path):
     c = client(tmp_path)
     assert c.get("/health").json() == {
         "status": "ok",
-        "models": {"detector": None, "vlm": None},
+        "models": {"detector": None, "classifier": None, "vlm": None},
     }
     assert c.get("/health", headers={"X-CXR-Token": "wrong"}).status_code == 401
     for headers in (
@@ -186,7 +189,9 @@ def test_models(tmp_path):
     answers = {0: "rusak", 1: json.dumps(good | {"temuan_id": []})}
     answerer = service.Answerer("uji", lambda _s, _d, _q, n, _decided: answers[n])
     c = client(tmp_path, detector=fake_detector(), answerer=answerer)
-    assert c.get("/health").json()["models"] == {"detector": "uji", "vlm": "uji"}
+    assert c.get("/health").json()["models"] == {
+        "detector": "uji", "classifier": None, "vlm": "uji",
+    }  # fmt: skip
     got = post(c, "/detect", picture()).json()
     assert got["findings"][0]["side"] == "kanan" and got["detector"] == "uji"
     r = post(c, "/analyze", picture(), question="Apakah ada efusi pleura?").json()
@@ -203,6 +208,72 @@ def test_models(tmp_path):
     answers[1] = "rusak"
     r = post(c, "/analyze", picture(), question="Apa?").json()
     assert r["vlm"] is None and r["checked"]["state"] == "error"
+
+
+def test_second_opinion(tmp_path):
+    c = client(tmp_path, detector=fake_detector())
+    assert post(c, "/classify", picture()).json()["code"] == "no_model"
+    asked, room = [], []
+
+    def classify(study, found):
+        asked.append(study.study_id)
+        scores = {f: 0.3 if f in ("Pneumothorax", "Pleural effusion") else 0.0 for f in FINDINGS}
+        same = dict.fromkeys
+        return build_classification("k", scores, same(FINDINGS, 0.1), same(FINDINGS, (1, 4)), found)
+
+    def generate(*_):
+        if not room:
+            raise service.NoRoom
+        return "rusak"
+
+    classifier = service.Classifier("k", classify, lambda: room.append("k"))
+    assert post(client(tmp_path, classifier=classifier), "/classify", picture()).status_code == 503
+    c = client(tmp_path, detector=fake_detector(), answerer=service.Answerer("uji", generate),
+               classifier=classifier)  # fmt: skip
+    assert c.get("/health").json()["models"]["classifier"] == "k"
+    got = post(c, "/classify", picture()).json()
+    assert got["classifier"] == "k" and len(got["findings"]) == 14
+    assert [f["label"] for f in got["findings"] if f["possible"]] == ["Pneumothorax"]
+    r = post(c, "/analyze", picture(), question="Apakah ada pneumotoraks?").json()["checked"]
+    assert r["flag_reason"] == "possible" and r["hints"][0]["label"] == "Pneumothorax"
+    assert len(asked) == 1  # the answer is about the numbers on the screen
+    # MedGemma needs the graphics card for itself.
+    assert post(c, "/analyze", picture(), question="Apakah ada efusi?").status_code == 200
+    assert room == ["k"]
+
+
+def test_models_are_loaded_early_and_boxes_do_not_wait_for_medgemma(tmp_path):
+    order, loading, go_on = [], threading.Event(), threading.Event()
+
+    def slow():
+        order.append("vlm")
+        loading.set()
+        assert go_on.wait(20)
+
+    def full():
+        raise service.NoRoom
+
+    def parts(prepare):
+        detector = replace(fake_detector(), prepare=lambda: order.append("detector"))
+        classifier = service.Classifier("k", None, prepare=lambda: order.append("classifier"))
+        answerer = service.Answerer("uji", None, prepare)
+        return {"detector": detector, "classifier": classifier, "answerer": answerer}
+
+    c = client(tmp_path, **parts(slow))
+    with ThreadPoolExecutor(1) as pool:
+        early = pool.submit(c.post, "/prepare")
+        assert loading.wait(20)
+        assert post(c, "/detect", picture()).status_code == 200  # MedGemma is still loading
+        assert not early.done()
+        go_on.set()
+        assert early.result().json() == {
+            "ready": {"detector": True, "classifier": True, "vlm": True}
+        }
+    assert order == ["detector", "classifier", "vlm"]
+    # A full graphics card is no error as long as nobody asks anything.
+    r = client(tmp_path, **parts(full)).post("/prepare")
+    assert r.status_code == 200 and r.json()["ready"]["vlm"] is False
+    assert client(tmp_path).post("/prepare").json()["ready"]["detector"] is False
 
 
 def test_errors_are_not_logged_in_full(tmp_path, capfd):

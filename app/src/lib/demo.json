@@ -47,6 +47,124 @@
    }
   ]
  },
+ "classification": {
+  "image_id": "demo",
+  "classifier": "uji-1",
+  "findings": [
+   {
+    "label": "Aortic enlargement",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Atelectasis",
+    "score": 0.31,
+    "limit": 0.09,
+    "possible": true,
+    "right": 27,
+    "hints": 85
+   },
+   {
+    "label": "Calcification",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Cardiomegaly",
+    "score": 0.88,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Consolidation",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "ILD",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Infiltration",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Lung Opacity",
+    "score": 0.22,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Nodule/Mass",
+    "score": 0.35,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Other lesion",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Pleural effusion",
+    "score": 0.92,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Pleural thickening",
+    "score": 0.18,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Pneumothorax",
+    "score": 0.01,
+    "limit": 0.08,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   },
+   {
+    "label": "Pulmonary fibrosis",
+    "score": 0.04,
+    "limit": 0.5,
+    "possible": false,
+    "right": 50,
+    "hints": 100
+   }
+  ]
+ },
  "answers": [
   {
    "question": "Apakah ada efusi pleura?",
@@ -137,6 +255,7 @@
      "dropped_ids": [],
      "decided_by": "boxes",
      "hit_rates": [],
+     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -230,6 +349,7 @@
      "dropped_ids": [],
      "decided_by": "boxes",
      "hit_rates": [],
+     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -323,6 +443,7 @@
      "dropped_ids": [],
      "decided_by": "boxes",
      "hit_rates": [],
+     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -380,7 +501,7 @@
     },
     "vlm": {
      "status": "ada",
-     "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas).",
+     "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Mungkin juga ada Atelectasis: klasifikasi seluruh foto mencurigainya, tetapi AI tidak menemukan lokasinya.",
      "alasan": "[Demo] Tampak pula konsolidasi.",
      "temuan_id": [
       "F1",
@@ -392,7 +513,7 @@
      "state": "ok",
      "answer": {
       "status": "ada",
-      "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas).",
+      "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Mungkin juga ada Atelectasis: klasifikasi seluruh foto mencurigainya, tetapi AI tidak menemukan lokasinya.",
       "alasan": "[Demo] Tampak pula konsolidasi.",
       "temuan_id": [
        "F1",
@@ -446,6 +567,101 @@
      "dropped_ids": [],
      "decided_by": "boxes",
      "hit_rates": [],
+     "hints": [
+      {
+       "label": "Atelectasis",
+       "score": 0.31,
+       "limit": 0.09,
+       "possible": true,
+       "right": 27,
+       "hints": 85
+      }
+     ],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Apakah ada atelektasis?",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "detector": null,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "vlm": {
+     "status": "tidak_yakin",
+     "jawaban": "[Demo] Mungkin ada Atelectasis: klasifikasi seluruh foto mencurigainya, tetapi AI tidak menemukan lokasinya.",
+     "alasan": "",
+     "temuan_id": []
+    },
+    "checked": {
+     "state": "ok",
+     "answer": {
+      "status": "tidak_yakin",
+      "jawaban": "[Demo] Mungkin ada Atelectasis: klasifikasi seluruh foto mencurigainya, tetapi AI tidak menemukan lokasinya.",
+      "alasan": "",
+      "temuan_id": []
+     },
+     "boxes": [],
+     "flag": "perlu ditinjau",
+     "flag_reason": "possible",
+     "dropped_ids": [],
+     "decided_by": "boxes",
+     "hit_rates": [],
+     "hints": [
+      {
+       "label": "Atelectasis",
+       "score": 0.31,
+       "limit": 0.09,
+       "possible": true,
+       "right": 27,
+       "hints": 85
+      }
+     ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -527,6 +743,7 @@
        "images": 47
       }
      ],
+     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -608,6 +825,7 @@
        "images": 826
       }
      ],
+     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
@@ -683,6 +901,7 @@
      "dropped_ids": [],
      "decided_by": "model",
      "hit_rates": [],
+     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }

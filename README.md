@@ -1,6 +1,6 @@
 # CXR assistant (Viskom VG-CXR)
 
-Research prototype. A detector (RT-DETRv2, which did better than a visual grounding model: [docs/comparison.md](docs/comparison.md)) decides **what is there and where**, MedGemma explains it in Indonesian, and plain code checks that the two agree. A desktop app lets a doctor correct the boxes and ask questions ([app/README.md](app/README.md)).
+Research prototype. A detector (RT-DETRv2, which did better than a visual grounding model: [docs/comparison.md](docs/comparison.md)) decides **what is there and where**, a classifier on RAD-DINO hints at what the detector may have missed ([docs/second_opinion.md](docs/second_opinion.md)), MedGemma explains the answer in Indonesian, and plain code checks that the two agree. A desktop app lets a doctor correct the boxes and ask questions ([app/README.md](app/README.md)).
 Not for diagnosis.
 
 - Plan: [docs/HANDOFF.md](docs/HANDOFF.md)

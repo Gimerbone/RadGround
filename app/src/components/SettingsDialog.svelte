@@ -37,6 +37,8 @@
       <dl>
         <dt>Temuan otomatis</dt>
         <dd>{versionText(ws.models.detector)}</dd>
+        <dt>Klasifikasi</dt>
+        <dd>{versionText(ws.models.classifier)}</dd>
         <dt>Tanya jawab</dt>
         <dd>{versionText(ws.models.vlm)}</dd>
       </dl>

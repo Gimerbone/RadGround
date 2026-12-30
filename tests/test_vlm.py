@@ -227,3 +227,14 @@ def test_scores_of_yes_no_answers():
     assert result["sensitivity"] == 1 and result["specificity"] == 0.5
     assert result["balanced_accuracy"] == 0.75 and result["valid_rate"] == 7 / 8
     assert result["right_when_flagged"] == 0 and result["right_without_flag"] == 6 / 7
+
+
+def test_an_answer_ends_where_it_is_complete():
+    one = '{"status": "ada", "jawaban": "Ya, } dan ]}.", "alasan": "", "temuan_id": ["F1"]}'
+    assert infer.up_to_its_end(one + "\n```json\n" + one) == one
+    assert infer.up_to_its_end(one[:-1]) is None
+    assert infer.up_to_its_end("") is None
+    letters = torch.tensor([[ord(c) for c in one]])
+    stop = infer.WhenComplete(lambda ids: "".join(map(chr, ids.tolist())))
+    first = next(n for n in range(1, len(one) + 1) if stop(letters[:, :n], None).all())
+    assert first == len(one)  # not at a bracket inside a sentence

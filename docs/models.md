@@ -3,6 +3,7 @@
 | Model | Task | Stored in |
 |---|---|---|
 | RT-DETRv2 R50 (since the evening of 29 December 2026; before that MM Grounding DINO Tiny) | Finds the boxes | `data/detector` |
+| RAD-DINO with a small classifier of our own (since 30 December 2026) | Scores the 14 findings for the whole picture, for "Mungkin ada" | `data/classifier` |
 | MedGemma 1.5 4B, 4 bits | Explains the answers that the boxes give, writes no coordinates | `data/vlm` |
 
 Nothing in `data/` goes to Git. Every version has its own folder under `releases`, and nothing is ever overwritten.
@@ -21,6 +22,7 @@ Then **Pengaturan, "Jalankan ulang layanan"** in the app. Pengaturan shows which
 ```powershell
 uv run python -m cxr.detector.release rtdetr-fold0 rtdetr-fold1  # trained RT-DETRv2: calibrates it and uses it
 uv run python -m cxr.detector.release fold0 fold1              # the same for Grounding DINO
+uv run --group train python -m cxr.classifier.release rad-dino  # after a new box model too: its limits depend on it
 uv run python -m cxr.vlm.release --adapter <folder> --name ft-r2     # fine-tuned MedGemma as LoRA (adapter_config.json)
 uv run python -m cxr.vlm.release --model <folder> --name ft-merged   # fine-tuned MedGemma as a whole model
 uv run python -m cxr.detector.release --untrained              # the starting points, as published
@@ -79,15 +81,16 @@ What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
 | Question | Heading | Text | MedGemma |
 |---|---|---|---|
 | About one of the 14 findings, or about findings in general, with a box | Ditemukan | Written by code from the boxes: finding, side, zone | Gives the reason |
-| The same, without a box | Tidak ditemukan | Plus how often the box model finds this finding | Gives the reason |
-| Without a box, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | "No box" says nothing here | Is not asked: its reason would sound like an answer |
+| Without a box, but the classifier suspects it (`second_opinion.md`) | Mungkin ada, with a warning | How many such hints were right in the test. Nobody knows where | Is not asked |
+| Without both | Tidak ditemukan | Plus how often the box model finds this finding | Gives the reason |
+| Without both, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | "No box" says nothing here | Is not asked: its reason would sound like an answer |
 | Anything else ("patah tulang?") | MedGemma's own | Always with a warning that no box can support it | Answers alone |
 
 - **Why "Tidak ditemukan" needs its number:** among pictures that have the finding, the box model shows a box on 92% for a large heart or aorta, 57% effusion, 51% nodule, 35% fibrosis, 24% opacity and 22% infiltration. ILD (16%), thickening (15%), consolidation (3%), calcification (1%), atelectasis, pneumothorax and "other lesion" (0%) are "tidak bisa dinilai" without a box.
 - These numbers are stored with each version (`hits`). They come from 5,174 pictures (`cxr.detector.other_half`): each half looked at the pictures that only the other half trained on. The 609 validation pictures have few of the rare findings and look better for some (ILD 43%, thickening 22%), partly by chance, partly because epoch and threshold were chosen on them, and partly because there both halves work together. The app tells the doctor the lower numbers.
 - When a box is shown, the finding is there in most cases: effusion 33 of 35 pictures, fibrosis 37 of 45, heart 157 of 184, aorta 200 of 239. Pictures where only one radiologist saw it are left out, so this is a little flattered.
 - MedGemma's reason is flagged when it denies the finding, names another side or height, or names a finding without a box.
-- **The finished rule on all 3,256 yes/no questions** (`cxr.detector.answers`, half of them about something that is there):
+- **The rule on all 3,256 yes/no questions, before the classifier's hints** (`cxr.detector.answers --boxes-only`, half of them about something that is there):
 
 | The app says | Questions | Right |
 |---|---|---|
@@ -95,18 +98,29 @@ What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
 | Tidak ditemukan | 1,554 | 78% |
 | Tidak bisa dinilai | 610 | In 282 of them the finding was there |
 
-  Balanced accuracy 0.84 on the questions it answers. Without "tidak bisa dinilai" there would be 626 wrong "tidak ditemukan", now there are 344. The threshold was chosen on these pictures, so this is a little flattered. In daily use findings are rarer than here: "tidak ditemukan" would be right more often and "ditemukan" less often.
-- The whole chain with MedGemma's reasons, 60 questions (`cxr.vlm.evaluate --boxes app`): 41 right, 12 wrong, 7 "tidak bisa dinilai". MedGemma gave a usable reason every time, 5 times only on the second try. One reason was flagged. 5.2 s per question.
+  Balanced accuracy 0.84 on the questions it answers. Without "tidak bisa dinilai" there would be 626 wrong "tidak ditemukan", with it there are 344, and with the hints 240 (`second_opinion.md`). The threshold was chosen on these pictures, so this is a little flattered. In daily use findings are rarer than here: "tidak ditemukan" would be right more often and "ditemukan" less often.
+- The whole chain with MedGemma's reasons, 60 questions (`cxr.vlm.evaluate --boxes app`): 41 right, 12 wrong, 7 "tidak bisa dinilai". MedGemma gave a usable reason every time, 5 times only on the second try. One reason was flagged. 5.2 s per question. Repeated the same day, after MedGemma was stopped at the end of its answer (below): the same totals, no second try, **3.3 s per question**.
 - **MedGemma's own opinion is not used as a warning.** When there was a box it never disagreed. Without a box it said "ada" in 140 of 261 cases, and the boxes were wrong in 36% of those against 17% of the others. That is a little information for a warning on more than half of the answers.
 
 ## On the laptop (RTX 3050, 6 GB)
 
 - **RT-DETRv2 and MedGemma fit on the card together** (highest use 5.0 of 6.0 GiB, with Windows). Boxes take about 0.5 s, and 0.8 s in the app while MedGemma is loaded.
 - If an answer does not get enough room, the box model moves to the processor until the service restarts. A picture then takes 4 to 7 s. With Grounding DINO that always happens, and a picture takes 14 to 26 s.
-- First boxes 7 to 10 s, because the models are loaded then. The first answer takes up to a minute for the same reason, after that 5 to 10 s per answer.
+- **All models load when the app opens** (`POST /prepare`), in about 17 s, 9 of them for MedGemma. Right after switching on the computer it takes longer, because everything comes from the disk. Measured in the built app on a drawn picture:
+
+  | | Loaded when needed (before) | Loaded when the app opens |
+  |---|---|---|
+  | Boxes of the first picture | 7 to 10 s | 1.8 s |
+  | First answer | 20 s, up to a minute after switching on | 3.4 s |
+  | Next answers | 13 s | 4 s |
+
+- The next answers are faster for another reason: MedGemma often wrote its answer twice, and the doubled text was thrown away and asked for again. It is now stopped when the answer is complete.
+- A picture that is opened while the models still load waits only for the box model, never for MedGemma.
+- While the app is open, the models hold about 4 GB of the graphics card, also when nobody asks anything. Closing the app frees it.
 - If other programs use too much of the card, the app says so instead of taking minutes on the processor.
 
 ## What was adjusted for MedGemma as published
 
 - Asked for "one JSON object" it wrote a list of objects, so every answer was invalid. The prompt now shows the exact shape, and the answer is started for the model with `{"status":`, which is also how every training answer begins.
+- It is stopped as soon as its answer is complete, because it often writes the same answer again.
 - It answers English questions in Indonesian.

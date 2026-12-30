@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,7 +11,12 @@ import numpy as np
 import pandas  # noqa: F401  (must be imported before torch on Windows)
 import torch
 from PIL import Image
-from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
+from transformers import (
+    AutoModelForImageTextToText,
+    AutoProcessor,
+    BitsAndBytesConfig,
+    StoppingCriteria,
+)
 from transformers.utils.logging import disable_progress_bar
 
 from cxr.contracts import DetectorOutput, VlmAnswer
@@ -59,6 +66,26 @@ def prepared(pixels: np.ndarray) -> Image.Image:
     return Image.fromarray(pad_to_square(resize_longest(pixels, LONGEST))).convert("RGB")
 
 
+def up_to_its_end(text: str) -> str | None:
+    """The JSON object that ``text`` begins with, or ``None`` while it is not complete."""
+    try:
+        return text[: json.JSONDecoder().raw_decode(text)[1]]
+    except (json.JSONDecodeError, RecursionError):
+        return None
+
+
+class WhenComplete(StoppingCriteria):
+    """The untrained MedGemma often writes its whole answer again after the first. That took
+    seconds, and made the answer invalid, so that it was asked a second time."""
+
+    def __init__(self, text_of: Callable[[torch.Tensor], str]):
+        self.text_of = text_of
+
+    def __call__(self, input_ids: torch.Tensor, scores: torch.Tensor, **_) -> torch.Tensor:
+        done = [up_to_its_end(self.text_of(ids)) is not None for ids in input_ids]
+        return torch.tensor(done, device=input_ids.device)
+
+
 @torch.inference_mode()
 def answer(
     vlm: Vlm,
@@ -90,5 +117,10 @@ def answer(
         inputs[name] = torch.cat([inputs[name], more], dim=1)
     torch.manual_seed(attempt)
     how = {"do_sample": bool(attempt)} | ({"temperature": 0.7, "top_p": 0.95} if attempt else {})
-    out = vlm.model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, **how)
-    return vlm.processor.decode(out[0, asked:], skip_special_tokens=True)
+
+    def text_of(ids: torch.Tensor) -> str:
+        return vlm.processor.decode(ids[asked:], skip_special_tokens=True)
+
+    how["stopping_criteria"] = [WhenComplete(text_of)]
+    text = text_of(vlm.model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, **how)[0])
+    return up_to_its_end(text) or text

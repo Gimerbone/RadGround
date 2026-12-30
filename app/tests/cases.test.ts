@@ -18,6 +18,7 @@ function make(found?: Found, more: Partial<Case> = {}): Case {
     studyId: null,
     warnings: [],
     ai: findings ? ({ findings } as unknown as DetectorOutput) : null,
+    hints: null,
     review: null,
     ...more,
   };
@@ -123,6 +124,8 @@ describe('row', () => {
 
   it('only a doctor can call a picture normal', () => {
     expect(caseText(make([]), {}).summary).toBe('AI tidak menemukan kelainan');
+    expect(caseText(make([], { hints: [] }), {}).summary).toBe('AI tidak menemukan kelainan');
+    expect(caseText(make([], { hints: ['Pneumothorax', 'ILD'] }), {}).summary).toBe('Mungkin Pneumothorax, ILD');
     expect(caseText(make([], review('final')), {})).toMatchObject({ summary: 'Normal, tidak ada temuan', by: 'doctor', state: 'Selesai, oleh dokter' });
     expect(caseText(make([], review('draft')), {})).toMatchObject({ summary: 'Belum ada temuan', state: 'Draf dokter' });
     for (const c of [make([]), make(), make([], warned), make(undefined, failed)]) expect(JSON.stringify(caseText(c, {}))).not.toMatch(/normal/i);

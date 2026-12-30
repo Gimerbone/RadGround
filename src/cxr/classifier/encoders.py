@@ -40,6 +40,7 @@ Run = Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor]]
 
 @dataclass(frozen=True)
 class Encoder:
+    model: nn.Module
     run: Run
     prepare: Callable[[Image.Image], torch.Tensor]
     batch: int
@@ -64,33 +65,44 @@ def _grid(tokens: torch.Tensor) -> torch.Tensor:
     return tokens.transpose(1, 2).unflatten(2, (side, side))
 
 
-def rad_dino(data: Path) -> Encoder:
+def _ready(model: nn.Module, device: str) -> nn.Module:
+    """In half precision on the graphics card. Processors are slow with that."""
+    return model.to(device, torch.float16 if device == "cuda" else torch.float32).eval()
+
+
+def _coloured(model: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """Three equal channels, where and how the model is right now."""
+    weight = next(model.parameters())
+    return x.to(weight.device, weight.dtype).expand(-1, 3, -1, -1)
+
+
+def rad_dino(data: Path, device: str = "cuda") -> Encoder:
     from transformers import AutoModel
 
-    model = AutoModel.from_pretrained(data / "classifier/rad-dino", dtype=torch.float16)
-    model = model.to("cuda").eval()
+    folder = data / "classifier/rad-dino"
+    model = _ready(AutoModel.from_pretrained(folder, local_files_only=True), device)
 
     def run(x: torch.Tensor):
-        out = model(pixel_values=x.half().expand(-1, 3, -1, -1)).last_hidden_state
+        out = model(pixel_values=_coloured(model, x)).last_hidden_state
         return out[:, 0], _grid(out[:, 1:])
 
-    return Encoder(run, lambda p: grey(padded(p, 518), 0.5307, 0.2583), 8)
+    return Encoder(model, run, lambda p: grey(padded(p, 518), 0.5307, 0.2583), 8)
 
 
-def _siglip(model: nn.Module, side: int, batch: int) -> Encoder:
-    model = model.to("cuda").eval()
+def _siglip(model: nn.Module, side: int, batch: int, device: str) -> Encoder:
+    model = _ready(model, device)
 
     def run(x: torch.Tensor):
-        parts = model(pixel_values=x.half().expand(-1, 3, -1, -1)).last_hidden_state
+        parts = model(pixel_values=_coloured(model, x)).last_hidden_state
         return parts.mean(1), _grid(parts)
 
     def prepare(p: Image.Image) -> torch.Tensor:  # stretched to a square, as in its training
         return grey(p.resize((side, side), Image.Resampling.BILINEAR), 0.5, 0.5)
 
-    return Encoder(run, prepare, batch)
+    return Encoder(model, run, prepare, batch)
 
 
-def medgemma(data: Path) -> Encoder:
+def medgemma(data: Path, device: str = "cuda") -> Encoder:
     from safetensors import safe_open
     from transformers import SiglipVisionConfig, SiglipVisionModel
 
@@ -108,24 +120,25 @@ def medgemma(data: Path) -> Encoder:
     if not set(numbers) <= wanted:  # newer versions of transformers dropped the outer name
         numbers = {k.removeprefix("vision_model."): v for k, v in numbers.items()}
     model.load_state_dict(numbers)
-    return _siglip(model, 896, 2)
+    return _siglip(model, 896, 2, device)
 
 
-def medsiglip(data: Path) -> Encoder:
+def medsiglip(data: Path, device: str = "cuda") -> Encoder:
     from transformers import SiglipVisionModel
 
     folder = data / "classifier/medsiglip-448"
-    return _siglip(SiglipVisionModel.from_pretrained(folder, dtype=torch.float16), 448, 8)
+    model = SiglipVisionModel.from_pretrained(folder, dtype=torch.float16, local_files_only=True)
+    return _siglip(model, 448, 8, device)
 
 
-def torchxrayvision(data: Path) -> Encoder:
-    model = xrv.load(data / "classifier/densenet121-res224-all.safetensors").to("cuda")
+def torchxrayvision(data: Path, device: str = "cuda") -> Encoder:
+    model = xrv.load(data / "classifier/densenet121-res224-all.safetensors").to(device)
 
     def run(x: torch.Tensor):
-        parts = F.relu(model.features(x))
+        parts = F.relu(model.features(x.to(device)))
         return parts.mean((2, 3)), parts
 
-    return Encoder(run, lambda p: xrv.prepared(np.asarray(p)), 32)
+    return Encoder(model, run, lambda p: xrv.prepared(np.asarray(p)), 32)
 
 
 ENCODERS = {
@@ -144,20 +157,41 @@ def pictures(data: Path) -> list[str]:
 
 
 @torch.inference_mode()
+def features(encoder: Encoder, batch: torch.Tensor) -> torch.Tensor:
+    """N x (1 + 256) x C, half precision: the picture as a whole first, then its parts."""
+    whole, parts = encoder.run(batch)
+    parts = F.adaptive_avg_pool2d(parts.float(), GRID).flatten(2).transpose(1, 2)
+    return torch.cat([whole.float()[:, None], parts], 1).half()
+
+
+def finished(out: np.ndarray, batch: int) -> int:
+    """How many pictures an earlier run wrote. Its last batch may be incomplete, so it is redone."""
+    low, high = 0, len(out)
+    while low < high:
+        middle = (low + high) // 2
+        low, high = (middle + 1, high) if out[middle].any() else (low, middle)
+    return max(0, (low - 1) // batch * batch)
+
+
+@torch.inference_mode()
 def extract(encoder: Encoder, files: list[Path], target: Path | None) -> np.ndarray:
-    """N x (1 + 256) x C, half precision. Written while it runs, because it may be large."""
+    """N x (1 + 256) x C, half precision. Written while it runs, because it may be large, and
+    continued where an earlier run was stopped."""
     out, done = None, 0
+    if target and target.exists():
+        out = np.lib.format.open_memmap(target, "r+")
+        if len(out) != len(files):
+            raise SystemExit(f"{target.name} belongs to another list of pictures")
+        done = finished(out, encoder.batch)
 
     def read(file: Path) -> torch.Tensor:
         with Image.open(file) as picture:
             return encoder.prepare(picture.convert("L"))
 
     with ThreadPoolExecutor(6) as pool:
-        for k in range(0, len(files), encoder.batch):
-            batch = torch.stack(list(pool.map(read, files[k : k + encoder.batch]))).to("cuda")
-            whole, parts = encoder.run(batch)
-            parts = F.adaptive_avg_pool2d(parts.float(), GRID).flatten(2).transpose(1, 2)
-            both = torch.cat([whole.float()[:, None], parts], 1).half().cpu().numpy()
+        for k in range(done, len(files), encoder.batch):
+            batch = torch.stack(list(pool.map(read, files[k : k + encoder.batch])))
+            both = features(encoder, batch).cpu().numpy()
             if not np.isfinite(both).all():
                 raise SystemExit("the encoder gave numbers that are not finite")
             if out is None:

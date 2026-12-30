@@ -25,8 +25,9 @@ if os.environ.get("E2E_MODELS"):
 
     invented = json.loads(Path(os.environ["E2E_FOUND"]).read_text())
 
-    from cxr.api.app import Answerer, Detector, create_app
-    from cxr.contracts import build_detector_output
+    from cxr.api.app import Answerer, Classifier, Detector, create_app
+    from cxr.contracts import build_classification, build_detector_output
+    from cxr.labels import FINDINGS
 
     # Shares of a 2000 x 2400 picture drawn by e2e/files.py.
     FOUND = [
@@ -60,10 +61,18 @@ if os.environ.get("E2E_MODELS"):
             }
         )
 
+    def classify(study, found):
+        """Suspects atelectasis on the usual picture, and pneumothorax on one of the list."""
+        name = invented.get(study.study_id, {"name": ""})["name"]
+        own = {"rahasia_06.png": {"Pneumothorax": 0.2}, "": {"Atelectasis": 0.31}}.get(name, {})
+        scores = {f: own.get(f, 0.9 if f in {x.label for x in found.findings} else 0.03) for f in FINDINGS}
+        limits, tested = dict.fromkeys(FINDINGS, 0.1), dict.fromkeys(FINDINGS, (27, 85))
+        return build_classification("uji-1", scores, limits, tested, found)
+
     HITS = {"Pleural effusion": (6, 10), "any": (9, 10)}
 
     service["create_app"] = lambda token, saved: create_app(
-        token, saved, Detector("uji-1", detect, hits=HITS), Answerer("uji-1", generate)
+        token, saved, Detector("uji-1", detect, hits=HITS), Answerer("uji-1", generate), Classifier("uji-1", classify)
     )
 
 sys.argv += ["--saved", os.environ["E2E_SAVED"]]

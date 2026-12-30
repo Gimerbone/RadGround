@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServiceError, type ServiceClient } from '../src/lib/client';
-import type { DetectorOutput, Priorities, Review, ReviewInput, Study } from '../src/lib/contracts';
+import type { Classification, DetectorOutput, Priorities, Review, ReviewInput, Study } from '../src/lib/contracts';
 import { StartError, type Desktop } from '../src/lib/desktop';
 import { ReadError, siftToOpen, sourceOf, type Source } from '../src/lib/files';
 import type { Box } from '../src/lib/geometry';
@@ -34,13 +34,15 @@ function later<T>() {
 }
 const settle = () => new Promise((done) => setTimeout(done));
 
-async function setup(options: { detector?: string | null; client?: Partial<ServiceClient>; desktop?: Partial<Desktop>; open?: boolean } = {}) {
+async function setup(options: { detector?: string | null; classifier?: string | null; client?: Partial<ServiceClient>; desktop?: Partial<Desktop>; open?: boolean } = {}) {
   let revision = 0;
   const client = {
-    health: vi.fn(async () => ({ status: 'ok' as const, models: { detector: options.detector ?? null, vlm: null } })),
+    health: vi.fn(async () => ({ status: 'ok' as const, models: { detector: options.detector ?? null, classifier: options.classifier ?? null, vlm: null } })),
+    prepare: vi.fn(async () => ({ ready: { detector: false, classifier: false, vlm: false } })),
     study: vi.fn(async () => study),
     render: vi.fn(async () => new Blob(['png'])),
     detect: vi.fn(async () => ai),
+    classify: vi.fn(async () => python.classification as Classification),
     analyze: vi.fn(async () => Promise.reject(new ServiceError('no_model'))),
     priorities: vi.fn(async (): Promise<Priorities> => ({ revision: 0, saved_at: null, set_by: '', levels: {} })),
     savePriorities: vi.fn(async () => Promise.reject(new ServiceError('server'))),
@@ -95,6 +97,44 @@ describe('starting the service', () => {
     const { ws } = await setup({ open: false, client: { health } });
     await ws.connect();
     expect(ws.service.kind).toBe('failed');
+  });
+
+  it('loads the models at once, and nothing waits for them', async () => {
+    const late = later<{ ready: { detector: boolean; classifier: boolean; vlm: boolean } }>();
+    const prepare = vi.fn(() => late.promise);
+    const { ws } = await setup({ client: { prepare } });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect([ws.warm, ws.current?.name]).toEqual(['loading', 'x.png']);
+    late.resolve({ ready: { detector: true, classifier: true, vlm: true } });
+    await settle();
+    expect(ws.warm).toBe('ready');
+    await ws.connect(true); // a new service has to load them again
+    expect(prepare).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not try that again after it ended the service', async () => {
+    const prepare = vi.fn(async () => Promise.reject(new ServiceError('unreachable')));
+    const { ws } = await setup({ client: { prepare } });
+    expect([ws.warm, ws.problem, ws.askProblem]).toEqual(['cold', null, null]);
+    await ws.connect(true);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(ws.service.kind).toBe('ready');
+  });
+
+  it('a restart by the doctor meanwhile is not such a failure', async () => {
+    const first = later<never>();
+    const prepare = vi.fn<ServiceClient['prepare']>().mockReturnValueOnce(first.promise);
+    prepare.mockResolvedValue({ ready: { detector: true, classifier: true, vlm: true } });
+    const connect = vi.fn<Desktop['connect']>().mockImplementation(async (restart) => {
+      if (restart) first.reject(new ServiceError('unreachable'));
+      await settle();
+      return { port: 5000, token: 't'.repeat(64) };
+    });
+    const { ws } = await setup({ client: { prepare }, desktop: { connect } });
+    await ws.connect(true);
+    await settle();
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(ws.warm).toBe('ready');
   });
 
   it('opens a file that was dropped too early', async () => {
@@ -164,6 +204,46 @@ describe('automatic findings', () => {
     expect(ws.dirty).toBe(true);
     await ws.save('draft');
     expect(client.saveReview.mock.lastCall?.[1].ai).toBe(ai);
+  });
+
+  it('the whole picture is judged after the boxes, also when a review is already stored', async () => {
+    const detect = vi.fn(async () => ai);
+    const classify = vi.fn(async () => python.classification as Classification);
+    const { ws, client } = await setup({ detector: 'd1', classifier: 'k1', client: { detect, classify } });
+    expect(ws.classify).toBe('done');
+    expect(detect.mock.invocationCallOrder[0]).toBeLessThan(classify.mock.invocationCallOrder[0]!);
+    expect(ws.dirty).toBe(false);
+    expect(ws.edits.findings).toHaveLength(3); // a suspicion never becomes a finding by itself
+    await ws.save('draft');
+    expect(JSON.stringify(client.saveReview.mock.lastCall)).not.toContain('Atelectasis');
+
+    const review = stored({ base_revision: 0, width: ai.width, height: ai.height, midline_px: ai.midline_px, status: 'final', reviewer: 'dr. A', note: '', findings: [], ai }, 1);
+    const again = await setup({ detector: 'd1', classifier: 'k1', client: { study: vi.fn(async () => ({ ...study, review })) } });
+    expect(again.client.detect).not.toHaveBeenCalled();
+    expect(again.ws.classes).not.toBeNull();
+  });
+
+  it('without boxes there is no second opinion, and trying again brings both', async () => {
+    const detect = vi.fn<ServiceClient['detect']>().mockRejectedValueOnce(new ServiceError('server')).mockResolvedValue(ai);
+    const { ws, client } = await setup({ detector: 'd1', classifier: 'k1', client: { detect } });
+    expect([ws.detect, ws.classify]).toEqual(['failed', 'idle']);
+    expect(client.classify).not.toHaveBeenCalled();
+    await ws.retryDetector();
+    expect([ws.detect, ws.classify]).toEqual(['done', 'done']);
+  });
+
+  it('a classification that fails leaves the boxes alone, and one of a closed picture is dropped', async () => {
+    const classify = vi.fn<ServiceClient['classify']>().mockRejectedValueOnce(new ServiceError('server'));
+    const { ws } = await setup({ detector: 'd1', classifier: 'k1', client: { classify } });
+    expect([ws.detect, ws.classify, ws.edits.findings.length]).toEqual(['done', 'failed', 3]);
+    const late = later<Classification>();
+    classify.mockReturnValueOnce(late.promise);
+    void ws.retryClassifier();
+    expect(ws.classify).toBe('running');
+    ws.close();
+    late.resolve(python.classification as Classification);
+    await settle();
+    expect([ws.classes, ws.classify]).toEqual([null, 'idle']);
   });
 
   it('of a picture that was closed are dropped', async () => {
@@ -509,7 +589,7 @@ describe('a list of pictures', () => {
 
   it('a dead service is not the fault of the file', async () => {
     const reading = vi.fn<ServiceClient['study']>(async (blob) => studyOf(blob));
-    const health = vi.fn<ServiceClient['health']>(async () => ({ status: 'ok', models: { detector: 'd1', vlm: null } }));
+    const health = vi.fn<ServiceClient['health']>(async () => ({ status: 'ok', models: { detector: 'd1', classifier: null, vlm: null } }));
     const { ws } = await list({ study: reading, health });
     await ws.openCase(1);
     reading.mockRejectedValue(new ServiceError('unreachable'));

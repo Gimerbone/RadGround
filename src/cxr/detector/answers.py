@@ -1,10 +1,11 @@
-"""How well do the boxes answer yes/no questions, as the app lets them (``cxr.decision``)?
+"""How well do the boxes, and the classifier's hints, answer yes/no questions (``cxr.decision``)?
 
     uv run --group train python -m cxr.detector.answers rtdetr-fold0 rtdetr-fold1
 
 Asks every Indonesian yes/no question about the ``vqa_val`` pictures, without MedGemma. That takes
 half a minute, while ``cxr.vlm.evaluate`` needs MedGemma's reasons too and manages 60 questions.
-Each picture is calibrated without itself. Prints totals only.
+Each picture is calibrated without itself. The hints are those of the classifier in the app;
+``--boxes-only`` leaves them out. Prints totals only.
 """
 
 from __future__ import annotations
@@ -18,31 +19,42 @@ import pandas  # noqa: F401  (must be imported before torch on Windows)
 import torch
 
 from cxr import releases
-from cxr.contracts import build_detector_output
+from cxr.classifier.infer import calibrated
+from cxr.classifier.second_opinion import second
+from cxr.contracts import build_classification, build_detector_output
 from cxr.data.annotations import truth_from_json
 from cxr.data.vqa_build import ImageCase, build_rows
-from cxr.decision import decide
+from cxr.decision import Decision, decide
 from cxr.detector.data import load_items
 from cxr.detector.release import as_images, on_val
 from cxr.detector.scores import cross_calibrated
 from cxr.eval.metrics import yes_no_metrics
 from cxr.gates import ROOT, require
+from cxr.labels import FINDINGS
+
+
+def said(decision: Decision) -> str:
+    """The status, with "possible" apart from "cannot judge"."""
+    return "possible" if decision.hints and not decision.boxes else decision.answer.status
 
 
 def totals(pairs: Iterable[tuple[str, str]]) -> dict:
-    """``pairs`` of stratum and status. An answer "cannot judge" is counted, not called wrong."""
+    """``pairs`` of stratum and what was said. "Cannot judge" and "possible" are counted, and not
+    called right or wrong."""
     count = Counter(((stratum == "present"), status) for stratum, status in pairs)
     judged = [
         ("present" if there else "normal", status)
         for (there, status), n in count.items()
         for _ in range(n)
-        if status != "tidak_yakin"
+        if status in ("ada", "tidak_ada")
     ]
     yes, no = (count[True, s] + count[False, s] for s in ("ada", "tidak_ada"))
     return {
         "questions": count.total(),
         "cannot_judge": count[True, "tidak_yakin"] + count[False, "tidak_yakin"],
         "of_these_there": count[True, "tidak_yakin"],
+        "possible": count[True, "possible"] + count[False, "possible"],
+        "possible_and_there": count[True, "possible"],
         "found": yes,
         "found_right": count[True, "ada"] / max(1, yes),
         "not_found": no,
@@ -55,6 +67,7 @@ def totals(pairs: Iterable[tuple[str, str]]) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("folds", nargs="+", help="the folds of the version in the app")
+    p.add_argument("--boxes-only", action="store_true", help="without the classifier's hints")
     a = p.parse_args()
     require("dua_signed")
     data = ROOT / "data"
@@ -75,9 +88,21 @@ def main() -> None:
             item.image_id, case.width, case.height, boxes, case.midline
         )
     rows = [r for r in build_rows(cases) if r.lang == "id" and r.type in ("Is_there", "Yes_No")]
-    decided = [decide(r.question, shown[r.image_id], release["hits"]) for r in rows]
+    classes = {}
+    if (own := releases.current(data / "classifier")) and not a.boxes_only:
+        print("with hints of", own["version"])
+        raw = second(data, own["encoder"], ids, "val_")
+        for n, i in enumerate(ids):
+            scores = {f: calibrated(float(raw[f][n]), own["lines"][f]) for f in FINDINGS}
+            classes[i] = build_classification(
+                own["version"], scores, own["limits"], own["tested"], shown[i]
+            )
+    decided = [
+        decide(r.question, shown[r.image_id], release["hits"], classes.get(r.image_id))
+        for r in rows
+    ]
     print(sum(d is None for d in decided), "questions that the boxes do not decide")
-    pairs = [(r.stratum, d.answer.status) for r, d in zip(rows, decided, strict=True) if d]
+    pairs = [(r.stratum, said(d)) for r, d in zip(rows, decided, strict=True) if d]
     for name, value in totals(pairs).items():
         print(f"{name:20} {value:.3f}" if isinstance(value, float) else f"{name:20} {value}")
 

@@ -3,7 +3,7 @@
  * findings can never land on a real X-ray. demo.json was made by the real Python contracts
  * and checker (tests/fixtures/make_fixtures.py) from made-up detections and answers.
  */
-import { checkAnalysis, checkDetector, ServiceError, type CxrClient } from './client';
+import { checkAnalysis, checkClasses, checkDetector, ServiceError, type CxrClient } from './client';
 import type { Review, Study } from './contracts';
 import demo from './demo.json';
 
@@ -81,7 +81,7 @@ export function createDemoClient(picture: Blob, delayMs = 500): CxrClient {
     });
 
   return {
-    health: async () => ({ status: 'ok', models: { detector: 'demo', vlm: 'demo' } }),
+    health: async () => ({ status: 'ok', models: { detector: 'demo', classifier: 'demo', vlm: 'demo' } }),
     async study(file) {
       only(file);
       const study: Study = {
@@ -105,6 +105,11 @@ export function createDemoClient(picture: Blob, delayMs = 500): CxrClient {
       only(file);
       await wait(signal);
       return checkDetector(demo.detector, study);
+    },
+    async classify(file, signal) {
+      only(file);
+      await wait(signal);
+      return checkClasses(demo.classification);
     },
     async analyze(file, question, study, signal) {
       only(file);
