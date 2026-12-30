@@ -1,4 +1,4 @@
-# Status: 29 December 2026
+# Status: 30 December 2026
 
 **Phase 1 has run on the real data. All three gate conditions pass.**
 
@@ -51,13 +51,14 @@ Images where at least 2 of 3 radiologists marked the finding:
 - **Checked with:** Python tests, app unit tests, native tests, and end-to-end runs in the browser and in the built app, all on synthetic pictures. 160 real DICOMs went through the reader without a failure (totals only).
 - **Home screen** (asked for on 29 December): recently opened files, the files of a chosen folder, and a search bar. Checked with the real Windows dialogs and across a restart.
 - **Not checked:** dragging a file in from Windows Explorer, a real X-ray in the window (only the owner may look), other computers.
-- **Both models work in the app since 29 December.** The boxes come from RT-DETRv2 (both halves), which replaced Grounding DINO the same evening. The answers come from MedGemma as published, and the app says that it is untrained. Switching versions: `models.md`.
+- **Both models work in the app since 29 December.** The boxes come from RT-DETRv2 (both halves), which replaced Grounding DINO the same evening. Switching versions: `models.md`.
+- **The boxes answer, MedGemma explains (30 December).** "Ditemukan" or "Tidak ditemukan" comes from the boxes, with how often the box model finds that finding at all. Where a missing box says nothing, the app shows "Tidak bisa dinilai". MedGemma as published adds the reason, and the app warns when it contradicts the boxes. Why: `models.md`.
 - **Batch review works:** a folder or several files become a list. The AI checks them in the background, and the list is ordered by the priorities a doctor set, then by score. Nothing is preset. Checked with 40 synthetic patients and with 500 small pictures.
 - **Speed on the RTX 3050:** 7 to 10 s for the first picture, because the models are loaded then, after that about half a second. Both models now fit on the card together, so this stays below a second after a question.
 
 ## Phase 2: the model that finds the boxes
 
-**Result, 29 December 2026: RT-DETRv2 reaches mAP50 0.348 (95% range 0.318 to 0.398; gate 0.20) and is in the app.** Grounding DINO reached 0.202 on the same pictures. Details, each finding and the weak spots: `comparison.md`. Still never found: atelectasis, pneumothorax, calcification and "other lesion".
+**Result, 29 December 2026: RT-DETRv2 reaches mAP50 0.348 (95% range 0.318 to 0.398; gate 0.20) and is in the app.** Grounding DINO reached 0.202 on the same pictures. Details, each finding and the weak spots: `comparison.md`. Still never or hardly ever found: atelectasis, pneumothorax, calcification and "other lesion". A ready-made classifier does not solve this (`second_opinion.md`).
 
 How it came to this:
 

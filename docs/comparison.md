@@ -111,4 +111,4 @@ Azhad, Al Abrar and Rachmawati (Telkom University), "Does Hierarchy-Consistency 
 - Its main result is negative: the hierarchy does not improve the classification, and the authors recommend training without it.
 - **Its trained model must not be used here without checking its split.** It trained on VinDr-CXR too, so our locked test pictures may be among its training pictures.
 
-Possible use: a classifier as a second opinion for findings that the box models miss, such as pneumothorax. TorchXRayVision, which the paper starts from, has ready weights whose listed training sets do not include VinDr-CXR. Not tried.
+Possible use: a classifier as a second opinion for findings that the box models miss, such as pneumothorax. Tested on 30 December with TorchXRayVision, which the paper starts from: it adds almost nothing (`second_opinion.md`). Only its 224-pixel weights may be used, because the 512-pixel ones were trained on VinDr-CXR.

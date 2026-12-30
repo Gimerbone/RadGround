@@ -524,7 +524,7 @@
       {
        "label": "Pneumothorax",
        "found": 0,
-       "images": 5
+       "images": 47
       }
      ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
@@ -604,8 +604,8 @@
      "hit_rates": [
       {
        "label": "Pulmonary fibrosis",
-       "found": 37,
-       "images": 93
+       "found": 288,
+       "images": 826
       }
      ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."

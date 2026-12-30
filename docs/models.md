@@ -3,7 +3,7 @@
 | Model | Task | Stored in |
 |---|---|---|
 | RT-DETRv2 R50 (since the evening of 29 December 2026; before that MM Grounding DINO Tiny) | Finds the boxes | `data/detector` |
-| MedGemma 1.5 4B, 4 bits | Answers questions, cites boxes, writes no coordinates | `data/vlm` |
+| MedGemma 1.5 4B, 4 bits | Explains the answers that the boxes give, writes no coordinates | `data/vlm` |
 
 Nothing in `data/` goes to Git. Every version has its own folder under `releases`, and nothing is ever overwritten.
 
@@ -32,16 +32,16 @@ uv run python -m cxr.vlm.release
 
 ## Measure
 
-`uv run python -m cxr.vlm.evaluate` asks yes/no questions on `vqa_val` with the app's boxes, with the radiologists' own boxes, and with the picture alone. Run it again for each version: same questions, so the numbers can be compared. The boxes have their own measures, see `comparison.md`.
+`uv run python -m cxr.vlm.evaluate` asks yes/no questions on `vqa_val` as the app does (the boxes decide), and lets MedGemma decide with the radiologists' own boxes and with the picture alone. Run it again for each version: same questions, so the numbers can be compared. The boxes have their own measures, see `comparison.md`.
 
-MedGemma as published, 29 December 2026, 60 questions about 58 pictures (half "yes", a quarter "no" on an abnormal picture, a quarter "no" on a normal one):
+MedGemma as published **deciding by itself**, as the app did until 29 December 2026, 60 questions about 58 pictures (half "yes", a quarter "no" on an abnormal picture, a quarter "no" on a normal one):
 
 | Boxes in the prompt | Balanced accuracy (95%) | Finds what is there | Right "no", abnormal picture | Right "no", normal picture | Right without a flag | Right with a flag |
 |---|---|---|---|---|---|---|
 | Untrained grounding model | 0.62 (0.50 to 0.72) | 83% | 40% | 40% | 68% | 57% |
 | Grounding DINO, first half | 0.70 (0.60 to 0.80) | 93% | 53% | 40% | 84% | 55% |
 | Grounding DINO, both halves | 0.70 (0.60 to 0.80) | 93% | 53% | 40% | 84% | 55% |
-| **RT-DETRv2, both halves (in the app)** | 0.68 (0.58 to 0.79) | 90% | 53% | 40% | 83% | 46% |
+| RT-DETRv2, both halves | 0.68 (0.58 to 0.79) | 90% | 53% | 40% | 83% | 46% |
 | None, picture alone | 0.73 (0.61 to 0.83) | 87% | 67% | 53% | | |
 | The radiologists' own (a perfect grounding model) | 0.78 (0.69 to 0.86) | 100% | 73% | 40% | 98% | 29% |
 
@@ -58,23 +58,36 @@ MedGemma as published, 29 December 2026, 60 questions about 58 pictures (half "y
 | None, picture alone | 6 | 4 | 0.73 | 0.77 |
 | The radiologists' own | 5 | 5 | 0.78 | 0.87 |
 
-  The app does not take the sentence's side: it shows "Tidak jelas" with a warning. The better remedy is to let the model write its reason first and the status last. That is not tried yet and has to be checked on other questions, because this was found on these 60.
+  Solved another way since 30 December: the status and the sentence no longer come from MedGemma. For questions that no box can answer the app still shows "Tidak jelas" with a warning.
 - All but one or two of the 180 answers in a round came in the right format.
 
-### The boxes alone answer yes/no questions better than MedGemma
+### The boxes decide, MedGemma explains (since 30 December 2026)
 
-Without MedGemma: "ada" if the app shows a box of the finding that was asked about, otherwise "tidak ada" (29 December 2026, each picture calibrated without itself).
+The owner decided this after the comparison below. "Ada" here means that the app shows a box of the finding that was asked about. Same questions for both, each picture calibrated without itself:
 
 | Who answers | Questions | Balanced accuracy | Finds what is there | Right "no", abnormal picture | Right "no", normal picture |
 |---|---|---|---|---|---|
-| MedGemma with the boxes of RT-DETRv2 | 60 | 0.68 | 90% | 53% | 40% |
-| **Boxes of RT-DETRv2 alone** | the same 60 | 0.73 | 53% | 93% | 93% |
-| Boxes of RT-DETRv2 alone | all 3,256 | 0.78 | 62% | 92% | 97% |
-| Boxes of Grounding DINO alone | all 3,256 | 0.70 | 47% | 91% | 94% |
+| MedGemma with the boxes of RT-DETRv2 | 400 | 0.70 | 90% | 50% | 50% |
+| **Boxes of RT-DETRv2** | the same 400 | **0.80** | 64% | 93% | 97% |
+| Boxes of RT-DETRv2 | all 3,256 | 0.78 | 62% | 92% | 97% |
+| Boxes of Grounding DINO | all 3,256 | 0.70 | 47% | 91% | 94% |
 
-- On 60 questions, 0.73 against 0.68 is no proof. On all questions MedGemma was not measured (about 7 hours).
-- The two fail in opposite ways: MedGemma says "ada" too often, the boxes too seldom. With a lower limit for questions than for showing boxes (0.10 instead of 0.19) the boxes alone reach 0.82 on all questions and 0.78 on the 60. That limit was read off the same pictures, so it is a little flattered.
-- So the status could come from the boxes, and MedGemma could only put it into words. **Not built; the owner decides.**
+The 95% range of the difference on the 400 questions is +0.05 to +0.14. MedGemma's answer was read from the first word of its status, which it would have written next.
+
+What the app does with a question (`cxr/decision.py`, `cxr/checker.py`):
+
+| Question | Heading | Text | MedGemma |
+|---|---|---|---|
+| About one of the 14 findings, or about findings in general, with a box | Ditemukan | Written by code from the boxes: finding, side, zone | Gives the reason |
+| The same, without a box | Tidak ditemukan | Plus how often the box model finds this finding | Gives the reason |
+| Without a box, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | "No box" says nothing here | Is not asked: its reason would sound like an answer |
+| Anything else ("patah tulang?") | MedGemma's own | Always with a warning that no box can support it | Answers alone |
+
+- **Why "Tidak ditemukan" needs its number:** among pictures that have the finding, the box model shows a box on 92% for a large heart or aorta, 57% effusion, 51% nodule, 35% fibrosis, 24% opacity and 22% infiltration. ILD (16%), thickening (15%), consolidation (3%), calcification (1%), atelectasis, pneumothorax and "other lesion" (0%) are "tidak bisa dinilai" without a box.
+- These numbers are stored with each version (`hits`). They come from 5,174 pictures (`cxr.detector.other_half`): each half looked at the pictures that only the other half trained on. The 609 validation pictures have few of the rare findings and look better for some (ILD 43%, thickening 22%), partly by chance, partly because epoch and threshold were chosen on them, and partly because there both halves work together. The app tells the doctor the lower numbers.
+- When a box is shown, the finding is there in most cases: effusion 33 of 35 pictures, fibrosis 37 of 45, heart 157 of 184, aorta 200 of 239. Pictures where only one radiologist saw it are left out, so this is a little flattered.
+- MedGemma's reason is flagged when it denies the finding, names another side or height, or names a finding without a box.
+- **MedGemma's own opinion is not used as a warning.** When there was a box it never disagreed. Without a box it said "ada" in 140 of 261 cases, and the boxes were wrong in 36% of those against 17% of the others. That is a little information for a warning on more than half of the answers.
 
 ## On the laptop (RTX 3050, 6 GB)
 

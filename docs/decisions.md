@@ -58,6 +58,12 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 51 | **RT-DETRv2 finds the boxes in the app** (`rtdetrv2-r50-fold0-fold1-20261229`). Grounding DINO stays stored and can be switched back | mAP50 0.348 against 0.202, 95% range of the difference +0.109 to +0.181, so rule 2 of `comparison.md` decides. All four halves together: 0.344, no gain |
 | 52 | The box model stays on the graphics card next to MedGemma and leaves only when an answer does not get enough room | It needs 0.6 GB instead of 2.8. The old rule moved it to the processor at the first question, until a restart |
 | 53 | The 95% ranges match the boxes once and reuse that in every draw | Same numbers (tested). The old way had not finished after 10 minutes, the new one takes about 2 |
+| 54 | **The boxes decide "ada" or "tidak ada", and MedGemma only gives the reason** (owner, 30 December 2026) | On 400 validation questions the boxes reach 0.80 and MedGemma 0.70 (`models.md`). This changes section 3 of the handoff, where MedGemma answers and the checker compares |
+| 55 | The headings are "Ditemukan", "Tidak ditemukan" and "Tidak bisa dinilai" | The app never says that something is not there. Below 1 in 5 pictures found, "no box" says nothing: ILD, thickening, consolidation, atelectasis, calcification, pneumothorax, "other lesion" |
+| 56 | Only findings are decided by boxes. Other questions stay with MedGemma and always carry a warning | The boxes know 14 findings. Before, an answer about broken ribs was flagged as if the boxes disagreed |
+| 57 | How often each finding is found is counted on 5,174 pictures that the counting half never saw, not on the 609 validation pictures | Ten times as many, and they chose nothing. The validation pictures made ILD (43% against 16%) and thickening (22% against 15%) look better |
+| 58 | **TorchXRayVision does not go into the app** (the owner had asked for a classifier as second opinion) | It notices less than the box model's own weak boxes for every finding but pneumothorax, and there 96 of 100 alarms are false (`second_opinion.md`) |
+| 59 | Its 512-pixel weights are never used | Trained on VinDr-CXR, perhaps on our locked test pictures |
 
 ## Owner's answers
 

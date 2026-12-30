@@ -8,6 +8,9 @@ Runs the folds on ``vqa_val``, merges their boxes, calibrates the scores, picks 
 and writes ``data/detector/release.json`` with the models next to it. Prints totals only. The
 test images are never loaded. Older versions stay on disk, see ``cxr.releases``.
 
+What a missing box is worth (``hits``) comes from ``cxr.detector.other_half`` if that was run for
+every fold, else from ``vqa_val``, which has only a few pictures of the rare findings.
+
 ``--untrained`` stores the grounding model as published, to try the app with. Its scores are not
 calibrated: they mean nothing (docs/grounding.md), and the app says so.
 """
@@ -16,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence, Set
+from collections.abc import Callable, Sequence, Set
 from dataclasses import asdict
 from pathlib import Path
 
@@ -110,6 +113,7 @@ def write(
     name: str,
     max_false: float,
     max_normal: float,
+    more_hits: Callable[[float], dict | None] = lambda threshold: None,
 ) -> tuple[dict, list[Point]]:
     honest = cross_calibrated(images)
     points = operating_points(honest)
@@ -129,7 +133,7 @@ def write(
         side=side,
         calibration=asdict(calibrate(images)),
         threshold=point.threshold,
-        hits=hit_counts(honest, present, point.threshold),
+        hits=more_hits(point.threshold) or hit_counts(honest, present, point.threshold),
         validation=validation,
     )
     print("score  right  boxes (each image calibrated without itself)")
@@ -154,6 +158,8 @@ def main() -> None:
         print("The app now uses", store_untrained(ROOT / "data/detector", model)["version"])
         return
     require("dua_signed")
+    from cxr.detector import other_half  # it uses this file too
+
     data, device = ROOT / "data", torch.device("cuda")
     items = load_items(data, json.loads((data / "splits/vqa_val.json").read_text()))
     models, per_model, side, used_kinds = {}, [], None, []
@@ -169,8 +175,18 @@ def main() -> None:
     truth = truth_from_json(json.loads((data / "truth.json").read_text()))
     present = [truth[i.image_id].present(MIN_READERS) for i in items]
     name = kinds.version_name(dict(zip(a.folds, used_kinds, strict=True)))
+    folder = data / "detector"
+    folds = [folder / fold for fold in a.folds]
     release, points = write(
-        data / "detector", models, side, images, present, name, a.max_false, a.max_normal
+        folder,
+        models,
+        side,
+        images,
+        present,
+        name,
+        a.max_false,
+        a.max_normal,
+        more_hits=lambda threshold: other_half.hits(data, folds, threshold),
     )
     print("threshold  sensitivity  precision  false/image  normal with box")
     for q in points[::5]:

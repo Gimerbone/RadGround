@@ -54,7 +54,7 @@ BOXES_DECIDE = {
     "cannot_judge": ("Apakah ada pneumotoraks?", ""),
     "not_checked": ("Apakah ada patah tulang rusuk?", "Tulang tampak utuh."),
 }
-HITS = {"Pulmonary fibrosis": (37, 93), "Pneumothorax": (0, 5), ANY: (359, 405)}
+HITS = {"Pulmonary fibrosis": (288, 826), "Pneumothorax": (0, 47), ANY: (3127, 3540)}
 
 
 def by_boxes(detector, question, status, text, why, ids=()):

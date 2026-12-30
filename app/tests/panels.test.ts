@@ -83,8 +83,8 @@ describe('answer', () => {
   });
 
   it('says what "no box" is worth', () => {
-    expect(answer('boxes_no')).toContain('AI menemukan Pulmonary fibrosis pada 37 dari 93 foto');
-    expect(answer('cannot_judge')).toContain('AI menemukan Pneumothorax pada 0 dari 5 foto');
+    expect(answer('boxes_no')).toContain('AI menemukan Pulmonary fibrosis pada 288 dari 826 foto');
+    expect(answer('cannot_judge')).toContain('AI menemukan Pneumothorax pada 0 dari 47 foto');
     expect(answer('boxes_yes')).not.toContain('Saat diuji');
   });
 
