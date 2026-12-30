@@ -88,39 +88,30 @@ export const ClassificationSchema = v.pipe(
   v.check(({ findings }) => findings.every((f) => f.right <= f.hints && (!f.possible || f.score > f.limit)), 'the numbers contradict each other'),
 );
 
-/** Contract B. */
-export const VlmAnswerSchema = v.strictObject({
-  status: v.picklist(['ada', 'tidak_ada', 'tidak_yakin']),
-  jawaban: v.pipe(v.string(), v.minLength(1)),
-  alasan: v.string(),
-  temuan_id: v.array(v.string()),
-});
-
-/** On how many validation pictures with this finding the box model showed a box. label null: any finding, perhaps of one region. */
-export const HitRateSchema = v.strictObject({
-  label: v.nullable(v.picklist(FINDINGS)),
-  region: v.nullable(v.picklist(['parenkim paru', 'paru', 'pleura', 'mediastinum'])),
-  found: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  images: v.pipe(v.number(), v.integer(), v.minValue(1)),
-});
-
-/** Contract C. */
+/**
+ * Contract C: one verdict and one text. Which model said what stays in the service.
+ * `text` and `note` are one paragraph; the note says what the answer is worth.
+ */
 export const CheckedAnswerSchema = v.strictObject({
-  state: v.picklist(['ok', 'error']),
-  answer: v.nullable(VlmAnswerSchema),
-  /** Instead of `answer`: MedGemma's own sentences about something that the boxes cannot answer. */
-  free: v.nullable(v.pipe(v.string(), v.minLength(1))),
+  /** general: not about findings. null: no usable answer. */
+  verdict: v.nullable(v.picklist(['found', 'possible', 'not_found', 'cannot_judge', 'general'])),
+  text: v.string(),
+  note: v.string(),
+  /** The doctor has to look for themselves. */
+  warn: v.boolean(),
+  /** What the answer rests on, or the boxes that the question pointed to. */
   boxes: v.array(FindingSchema),
-  flag: v.nullable(v.string()),
-  flag_reason: v.nullable(
-    v.picklist(['contradicts_itself', 'not_located', 'not_cited', 'detector_disagrees', 'finding_mismatch', 'side_mismatch', 'zone_mismatch', 'model_unsure', 'explanation_disagrees', 'possible', 'cannot_judge', 'not_checked', 'unsupported', 'denies_box', 'advice']),
-  ),
-  dropped_ids: v.array(v.string()),
-  decided_by: v.picklist(['boxes', 'model']),
-  hit_rates: v.array(HitRateSchema),
-  hints: v.array(ClassScoreSchema),
   disclaimer: v.optional(v.string(), DISCLAIMER),
 });
+
+/** A box on the screen that a question points to. `number` is what stands on it. */
+export const PointedSchema = v.strictObject({
+  number: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  label: v.picklist(FINDINGS),
+  box_xyxy_px: FindingSchema.entries.box_xyxy_px,
+});
+/** In one question. */
+export const MOST_POINTED = 10;
 
 const sameFinding = (a: Finding, b: Finding) =>
   a.label === b.label &&
@@ -135,21 +126,16 @@ export const AnalysisSchema = v.pipe(
     detector: DetectorOutputSchema,
     checked: CheckedAnswerSchema,
   }),
+  v.check(({ checked }) => (checked.verdict === null) === (checked.text.trim() === ''), 'a verdict and a text belong together'),
   v.check(
-    ({ checked: { state, answer, free } }) => [answer, free].filter((given) => given !== null).length === (state === 'ok' ? 1 : 0),
-    'state and answers do not belong together',
+    ({ checked: { verdict, boxes } }) => verdict === 'general' || (verdict === 'found') === boxes.length > 0,
+    'found and boxes belong together',
   ),
-  v.check(({ checked }) => checked.free === null || checked.decided_by === 'model', 'the boxes do not write free answers'),
-  v.check(({ checked }) => (checked.flag === null) === (checked.flag_reason === null), 'flag and flag_reason do not belong together'),
+  v.check(({ checked: { verdict, warn } }) => warn || (verdict !== 'possible' && verdict !== 'cannot_judge'), 'a doubtful verdict needs a warning'),
   v.check(
     ({ detector, checked }) =>
-      checked.boxes.every((box) => detector.findings.some((f) => f.id === box.id && sameFinding(f, box))),
+      checked.verdict === 'general' || checked.boxes.every((box) => detector.findings.some((f) => f.id === box.id && sameFinding(f, box))),
     'a checked box is not a detector box',
-  ),
-  v.check(({ checked }) => checked.flag_reason !== 'possible' || checked.hints.length > 0, 'a suspicion without a finding'),
-  v.check(
-    ({ checked }) => (checked.answer?.temuan_id ?? []).every((id) => checked.boxes.some((box) => box.id === id)),
-    'the answer cites a box that is not there',
   ),
 );
 
@@ -276,7 +262,7 @@ export type Finding = v.InferOutput<typeof FindingSchema>;
 export type DetectorOutput = v.InferOutput<typeof DetectorOutputSchema>;
 export type ClassScore = v.InferOutput<typeof ClassScoreSchema>;
 export type Classification = v.InferOutput<typeof ClassificationSchema>;
-export type VlmAnswer = v.InferOutput<typeof VlmAnswerSchema>;
+export type Pointed = v.InferOutput<typeof PointedSchema>;
 export type CheckedAnswer = v.InferOutput<typeof CheckedAnswerSchema>;
 export type Analysis = v.InferOutput<typeof AnalysisSchema>;
 export type Health = v.InferOutput<typeof HealthSchema>;

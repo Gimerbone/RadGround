@@ -58,7 +58,7 @@
     ],
     [
       { icon: 'invert', name: 'Balik hitam-putih', key: 'X', run: p.oninvert, pressed: p.invert },
-      { icon: 'originals', name: 'Kotak asli AI', key: 'A', run: p.onoriginals, pressed: p.originals, disabled: !p.hasAi },
+      { icon: 'originals', name: 'Temuan asli AI', key: 'A', run: p.onoriginals, pressed: p.originals, disabled: !p.hasAi },
     ],
   ]);
 </script>

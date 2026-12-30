@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
-from cxr.contracts import DetectorOutput, VlmAnswer, dump_vlm_answer
+from cxr.contracts import DetectorOutput, Finding, VlmAnswer, dump_vlm_answer
 from cxr.geometry import px_to_prompt
+from cxr.labels import mentioned_findings
 
 SYSTEM = (
     "Anda adalah asisten riset untuk membaca foto rontgen dada frontal. "
@@ -71,12 +73,29 @@ def findings_block(detector: DetectorOutput) -> str:
     return "\n".join(lines)
 
 
-def free_text(question: str, detector: DetectorOutput) -> str:
-    """Without scores and coordinates: MedGemma would repeat them."""
-    found = [f"{f.label} (sisi {f.side}, zona {f.zone})" for f in detector.findings]
+def _pointed_text(about: Sequence[Finding]) -> str:
+    listed = "; ".join(f"{f.label} (sisi {f.side}, zona {f.zone})" for f in about)
+    return (
+        f"Dokter menunjuk {listed} pada foto. Nama dan letaknya sudah diketahui dokter, "
+        "jadi jangan diulang. Jawab tentang temuan itu saja: apa artinya, seperti apa tampaknya, "
+        "atau apa penyebabnya, sesuai pertanyaan. Tulis dalam kalimat, tanpa daftar.\n\n"
+    )
+
+
+def free_text(
+    question: str,
+    detector: DetectorOutput,
+    about: Sequence[Finding] = (),
+) -> str:
+    """Without scores and coordinates: MedGemma would repeat them. Asked about some boxes it does
+    not hear of the others, unless the question names them, because it would explain those too."""
+    subject = {f.label for f in about} | mentioned_findings(question)
+    findings = [f for f in detector.findings if not about or f.label in subject]
+    found = [f"{f.label} (sisi {f.side}, zona {f.zone})" for f in findings]
     listed = f"Temuan detektor: {'; '.join(found)}." if found else NO_DETECTIONS
     language = "\nAnswer in English." if _ENGLISH.search(question) else ""
-    return f"{listed}\n\nPertanyaan: {question.strip()}{language}"
+    pointed = _pointed_text(about) if about else ""
+    return f"{listed}\n\n{pointed}Pertanyaan: {question.strip()}{language}"
 
 
 def user_text(question: str, detector: DetectorOutput | None, decided: bool = False) -> str:
@@ -85,14 +104,14 @@ def user_text(question: str, detector: DetectorOutput | None, decided: bool = Fa
     return asked if detector is None else f"{findings_block(detector)}\n\n{asked}"
 
 
-def _conversation(image, system: str, text: str) -> list[dict]:
-    """For the model's own chat template, picture first."""
+def _conversation(images: Sequence, system: str, text: str) -> list[dict]:
+    """For the model's own chat template, pictures first."""
     return [
         {"role": "system", "content": [{"type": "text", "text": system}]},
         {
             "role": "user",
             "content": [
-                {"type": "image", "image": image},
+                *({"type": "image", "image": image} for image in images),
                 {"type": "text", "text": text},
             ],
         },
@@ -102,11 +121,18 @@ def _conversation(image, system: str, text: str) -> list[dict]:
 def messages(
     image, question: str, detector: DetectorOutput | None, decided: bool = False
 ) -> list[dict]:
-    return _conversation(image, SYSTEM, user_text(question, detector, decided))
+    return _conversation([image], SYSTEM, user_text(question, detector, decided))
 
 
-def free_messages(image, question: str, detector: DetectorOutput) -> list[dict]:
-    return _conversation(image, f"{FREE} {FACTS}", free_text(question, detector))
+def free_messages(
+    image,
+    question: str,
+    detector: DetectorOutput,
+    about: Sequence[Finding] = (),
+) -> list[dict]:
+    """``about``: boxes that the question points to."""
+    text = free_text(question, detector, about)
+    return _conversation([image], f"{FREE} {FACTS}", text)
 
 
 def _parts(text: str) -> list[str]:

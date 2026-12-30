@@ -121,8 +121,8 @@ def main() -> None:
             start = time.time()
             r = respond(generate, found, question, boxes["hits"])
             seconds = time.time() - start
-            text = r.free or ""
-            raw.append({"question": question, "tries": tries, "shown": text, "flag": r.flag_reason})
+            text = r.text
+            raw.append({"question": question, "tries": tries, "shown": text, "warn": r.warn})
             t = totals[kind]
             t["asked"] += 1
             t["answered"] += bool(text)
@@ -131,7 +131,7 @@ def main() -> None:
             t["second try"] += len(tries) > 1
             t["seconds"] += seconds
             t["words"] += len(text.split())
-            flags[kind, r.flag_reason] += 1
+            flags[kind, r.note] += 1
     (data / "vlm/evaluation/free.raw").write_text(json.dumps(raw), encoding="utf-8")
     print(f"{'':16}asked answered fits declines 2nd try  words seconds")
     for kind, t in totals.items():

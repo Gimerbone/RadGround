@@ -168,6 +168,7 @@
  "answers": [
   {
    "question": "Apakah ada efusi pleura?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -218,16 +219,10 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "ada",
-      "jawaban": "[Demo] Tampak Pleural effusion (sisi kanan, zona bawah).",
-      "alasan": "[Demo] Sudut kostofrenikus kanan tampak tumpul.",
-      "temuan_id": [
-       "F1"
-      ]
-     },
-     "free": null,
+     "verdict": "found",
+     "text": "[Demo] Tampak Pleural effusion (sisi kanan, zona bawah). Sudut kostofrenikus kanan tampak tumpul.",
+     "note": "",
+     "warn": false,
      "boxes": [
       {
        "id": "F1",
@@ -243,18 +238,13 @@
        "zone": "bawah"
       }
      ],
-     "flag": null,
-     "flag_reason": null,
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [],
-     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Apakah ada pembesaran jantung?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -305,16 +295,10 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "ada",
-      "jawaban": "[Demo] Tampak Cardiomegaly (garis tengah, zona tengah).",
-      "alasan": "[Demo] Bayangan jantung tampak normal.",
-      "temuan_id": [
-       "F2"
-      ]
-     },
-     "free": null,
+     "verdict": "found",
+     "text": "[Demo] Tampak Cardiomegaly (garis tengah, zona tengah). Bayangan jantung lebih dari separuh lebar dada.",
+     "note": "",
+     "warn": false,
      "boxes": [
       {
        "id": "F2",
@@ -330,18 +314,13 @@
        "zone": "tengah"
       }
      ],
-     "flag": "perlu ditinjau",
-     "flag_reason": "explanation_disagrees",
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [],
-     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Di mana letak nodul?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -392,16 +371,10 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "ada",
-      "jawaban": "[Demo] Tampak Nodule/Mass (sisi kiri, zona atas).",
-      "alasan": "[Demo] Tampak bayangan bulat kecil di paru kanan.",
-      "temuan_id": [
-       "F3"
-      ]
-     },
-     "free": null,
+     "verdict": "found",
+     "text": "[Demo] Tampak Nodule/Mass (sisi kiri, zona atas). Tampak bayangan bulat kecil berbatas tegas.",
+     "note": "",
+     "warn": false,
      "boxes": [
       {
        "id": "F3",
@@ -417,18 +390,13 @@
        "zone": "atas"
       }
      ],
-     "flag": "perlu ditinjau",
-     "flag_reason": "side_mismatch",
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [],
-     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Kelainan apa yang tampak pada foto ini?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -479,18 +447,10 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "ada",
-      "jawaban": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Mungkin juga ada Atelectasis: klasifikasi seluruh foto mencurigainya, tetapi AI tidak menemukan lokasinya.",
-      "alasan": "[Demo] Tampak pula konsolidasi.",
-      "temuan_id": [
-       "F1",
-       "F2",
-       "F3"
-      ]
-     },
-     "free": null,
+     "verdict": "found",
+     "text": "[Demo] Tampak 3 temuan: Pleural effusion (sisi kanan, zona bawah), Cardiomegaly (garis tengah, zona tengah), dan Nodule/Mass (sisi kiri, zona atas). Bayangan bulat itu tampak berbatas tegas. Mungkin juga ada Atelectasis, tetapi AI tidak bisa menunjukkan lokasinya.",
+     "note": "Saat diuji, dugaan seperti ini benar pada sekitar 32 dari 100 foto.",
+     "warn": false,
      "boxes": [
       {
        "id": "F1",
@@ -530,21 +490,6 @@
        ],
        "side": "kiri",
        "zone": "atas"
-      }
-     ],
-     "flag": "perlu ditinjau",
-     "flag_reason": "finding_mismatch",
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [],
-     "hints": [
-      {
-       "label": "Atelectasis",
-       "score": 0.31,
-       "limit": 0.09,
-       "possible": true,
-       "right": 27,
-       "hints": 85
       }
      ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
@@ -553,6 +498,7 @@
   },
   {
    "question": "Apakah ada atelektasis?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -603,36 +549,18 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "tidak_yakin",
-      "jawaban": "[Demo] Mungkin ada Atelectasis: klasifikasi seluruh foto mencurigainya, tetapi AI tidak menemukan lokasinya.",
-      "alasan": "",
-      "temuan_id": []
-     },
-     "free": null,
+     "verdict": "possible",
+     "text": "[Demo] Mungkin ada Atelectasis, tetapi AI tidak bisa menunjukkan lokasinya.",
+     "note": "Saat diuji, dugaan seperti ini benar pada sekitar 32 dari 100 foto. Periksa sendiri fotonya.",
+     "warn": true,
      "boxes": [],
-     "flag": "perlu ditinjau",
-     "flag_reason": "possible",
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [],
-     "hints": [
-      {
-       "label": "Atelectasis",
-       "score": 0.31,
-       "limit": 0.09,
-       "possible": true,
-       "right": 27,
-       "hints": 85
-      }
-     ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Apakah ada pneumotoraks?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -683,34 +611,18 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "tidak_yakin",
-      "jawaban": "[Demo] AI ini belum bisa menilai ada tidaknya Pneumothorax.",
-      "alasan": "",
-      "temuan_id": []
-     },
-     "free": null,
+     "verdict": "cannot_judge",
+     "text": "[Demo] AI ini belum bisa menilai ada tidaknya Pneumothorax.",
+     "note": "Saat diuji, AI melewatkan Pneumothorax pada semua foto yang memilikinya. Periksa sendiri fotonya.",
+     "warn": true,
      "boxes": [],
-     "flag": "perlu ditinjau",
-     "flag_reason": "cannot_judge",
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [
-      {
-       "label": "Pneumothorax",
-       "region": null,
-       "found": 0,
-       "images": 47
-      }
-     ],
-     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Apakah ada fibrosis paru?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -761,34 +673,18 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": {
-      "status": "tidak_ada",
-      "jawaban": "[Demo] AI tidak menemukan Pulmonary fibrosis.",
-      "alasan": "[Demo] Corakan paru tampak dalam batas wajar.",
-      "temuan_id": []
-     },
-     "free": null,
+     "verdict": "not_found",
+     "text": "[Demo] AI tidak menemukan Pulmonary fibrosis. Corakan paru tampak merata.",
+     "note": "Saat diuji, AI melewatkan Pulmonary fibrosis pada sekitar 65 dari 100 foto yang memilikinya.",
+     "warn": false,
      "boxes": [],
-     "flag": null,
-     "flag_reason": null,
-     "dropped_ids": [],
-     "decided_by": "boxes",
-     "hit_rates": [
-      {
-       "label": "Pulmonary fibrosis",
-       "region": null,
-       "found": 288,
-       "images": 826
-      }
-     ],
-     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Organ apa yang ada di bagian tengah dada?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -839,22 +735,18 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": null,
-     "free": "[Demo] Di bagian tengah dada terdapat jantung.",
+     "verdict": "general",
+     "text": "[Demo] Di bagian tengah dada terdapat jantung.",
+     "note": "Ini jawaban umum dari AI dan bisa salah.",
+     "warn": false,
      "boxes": [],
-     "flag": null,
-     "flag_reason": null,
-     "dropped_ids": [],
-     "decided_by": "model",
-     "hit_rates": [],
-     "hints": [],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }
   },
   {
    "question": "Apakah ada patah tulang rusuk?",
+   "about": null,
    "analysis": {
     "detector": {
      "image_id": "demo",
@@ -905,16 +797,239 @@
      ]
     },
     "checked": {
-     "state": "ok",
-     "answer": null,
-     "free": "[Demo] Tulang rusuk tampak utuh.",
+     "verdict": "general",
+     "text": "[Demo] Tulang rusuk tampak utuh.",
+     "note": "AI belum diuji untuk pertanyaan seperti ini, jadi periksa sendiri fotonya.",
+     "warn": true,
      "boxes": [],
-     "flag": "perlu ditinjau",
-     "flag_reason": "not_checked",
-     "dropped_ids": [],
-     "decided_by": "model",
-     "hit_rates": [],
-     "hints": [],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Jelaskan temuan ini.",
+   "about": "Pleural effusion",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "detector": null,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "checked": {
+     "verdict": "general",
+     "text": "[Demo] Kotak 1: Pleural effusion (sisi kanan, zona bawah). Batas atasnya melengkung dan menutupi sudut kostofrenikus.",
+     "note": "Saat diuji, kotak seperti ini tepat pada sekitar 81 dari 100 kasus. Penjelasan AI bisa salah.",
+     "warn": false,
+     "boxes": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      }
+     ],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Jelaskan temuan ini.",
+   "about": "Cardiomegaly",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "detector": null,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "checked": {
+     "verdict": "general",
+     "text": "[Demo] Kotak 2: Cardiomegaly (garis tengah, zona tengah). Bayangan jantung lebih dari separuh lebar dada.",
+     "note": "Saat diuji, kotak seperti ini tepat pada sekitar 74 dari 100 kasus. Penjelasan AI bisa salah.",
+     "warn": false,
+     "boxes": [
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      }
+     ],
+     "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
+    }
+   }
+  },
+  {
+   "question": "Jelaskan temuan ini.",
+   "about": "Nodule/Mass",
+   "analysis": {
+    "detector": {
+     "image_id": "demo",
+     "width": 1000,
+     "height": 1200,
+     "midline_px": 502.0,
+     "detector": null,
+     "findings": [
+      {
+       "id": "F1",
+       "label": "Pleural effusion",
+       "score": 0.81,
+       "box_xyxy_px": [
+        150.0,
+        850.0,
+        445.0,
+        1050.0
+       ],
+       "side": "kanan",
+       "zone": "bawah"
+      },
+      {
+       "id": "F2",
+       "label": "Cardiomegaly",
+       "score": 0.74,
+       "box_xyxy_px": [
+        365.0,
+        590.0,
+        750.0,
+        950.0
+       ],
+       "side": "tengah",
+       "zone": "tengah"
+      },
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ]
+    },
+    "checked": {
+     "verdict": "general",
+     "text": "[Demo] Kotak 3: Nodule/Mass (sisi kiri, zona atas). Bentuknya bulat dan berbatas tegas.",
+     "note": "Saat diuji, kotak seperti ini tepat pada sekitar 46 dari 100 kasus. Penjelasan AI bisa salah.",
+     "warn": false,
+     "boxes": [
+      {
+       "id": "F3",
+       "label": "Nodule/Mass",
+       "score": 0.46,
+       "box_xyxy_px": [
+        680.0,
+        290.0,
+        760.0,
+        370.0
+       ],
+       "side": "kiri",
+       "zone": "atas"
+      }
+     ],
      "disclaimer": "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
     }
    }

@@ -36,7 +36,8 @@ export function originOf(finding: DoctorFinding, ai: DetectorOutput | null): Ori
 export const removedFrom = (edits: Edits, ai: DetectorOutput | null): Finding[] =>
   (ai?.findings ?? []).filter((source) => !edits.findings.some((f) => f.aiId === source.id));
 
-const numberOf = (id: string) => Number(id.slice(1));
+/** What stands on its box. */
+export const numberOf = (id: string) => Number(id.slice(1));
 
 /** Never reuses a number that undo or redo could bring back. */
 export const freeId = (states: Edits[]): number =>

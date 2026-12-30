@@ -1,0 +1,139 @@
+"""Contract C as the handoff wrote it: MedGemma decides and code compares its answer with the boxes.
+
+The app does not work like this (``cxr.checker``). ``cxr.vlm.evaluate`` still measures it. These
+cases go beyond the table in the handoff (see docs/decisions.md):
+
+* The answer is ``ada`` without a usable citation although the detector DID find the class.
+  "lokasi tidak ditemukan detektor" would be false there, so the flag is "perlu ditinjau".
+* The answer or its reason names one side and every cited box is on the other side, or
+  "atas" when every cited box is "bawah" and the reverse: "perlu ditinjau".
+* The answer or its reason names a finding that no cited box shows: "perlu ditinjau".
+* The status and the answer's own words say the opposite of each other: "perlu ditinjau". This comes
+  first, because then it is not known what the model means.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from cxr.checker import NEGATION, claimed_findings, contradicted
+from cxr.contracts import DetectorOutput, Finding, VlmAnswer, parse_vlm_answer
+from cxr.labels import mentioned_findings
+
+FLAG_NOT_LOCATED = "lokasi tidak ditemukan detektor"
+FLAG_REVIEW = "perlu ditinjau"
+_CLAUSE = re.compile(r"[.;,]|\b(?:tetapi|tapi|namun|but)\b", re.IGNORECASE)
+
+Reason = Literal[
+    "contradicts_itself",
+    "not_located",
+    "not_cited",
+    "detector_disagrees",
+    "finding_mismatch",
+    "side_mismatch",
+    "zone_mismatch",
+    "model_unsure",
+]
+
+
+class OwnAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    state: Literal["ok", "error"]
+    answer: VlmAnswer | None
+    boxes: list[Finding]
+    flag: str | None
+    flag_reason: Reason | None
+    dropped_ids: list[str]
+
+
+_YES = re.compile(r"\s*(?:ya|ada|yes)\b", re.IGNORECASE)
+
+
+def _contradicts_itself(answer: VlmAnswer, asked: set[str]) -> bool:
+    """``ada`` with a text that only denies, or ``tidak_ada`` with a text that affirms."""
+    first = next((c for c in _CLAUSE.split(answer.jawaban) if c.strip()), "")
+    denied = NEGATION.search(first) is not None
+    claimed = claimed_findings(answer.jawaban)
+    if answer.status == "ada":
+        return denied and not claimed
+    if answer.status == "tidak_ada":
+        # "Tidak, tetapi tampak kardiomegali" is no contradiction when effusion was asked for.
+        return not denied and bool(_YES.match(first) or (claimed & asked if asked else claimed))
+    return False
+
+
+def _mismatch(answer: VlmAnswer, cited: list[Finding]) -> Reason | None:
+    """Does what the text says fit the boxes it cites? The most serious problem first."""
+    texts = (answer.jawaban, answer.alasan)
+    claimed = set().union(*map(claimed_findings, texts))
+    if claimed - {f.label for f in cited}:
+        return "finding_mismatch"
+    if any(contradicted(("kanan", "kiri"), t, {f.side for f in cited}) for t in texts):
+        return "side_mismatch"
+    if any(contradicted(("atas", "bawah"), t, {f.zone for f in cited}) for t in texts):
+        return "zone_mismatch"
+    return None
+
+
+def check(answer: VlmAnswer, detector: DetectorOutput, question: str) -> OwnAnswer:
+    """``detector`` must already be cut at the operating threshold."""
+    asked = mentioned_findings(question)
+    by_id = {f.id: f for f in detector.findings}
+    relevant = [f for f in detector.findings if not asked or f.label in asked]
+
+    cited_ids = list(dict.fromkeys(answer.temuan_id))
+    cited = [by_id[i] for i in cited_ids if i in by_id and (not asked or by_id[i].label in asked)]
+    kept = {f.id for f in cited}
+    dropped = [i for i in cited_ids if i not in kept]
+
+    boxes: list[Finding] = []
+    flag: str | None = None
+    reason: Reason | None = None
+
+    if answer.status == "ada":
+        if cited:
+            boxes = cited
+            reason = _mismatch(answer, cited)
+            flag = FLAG_REVIEW if reason else None
+        elif relevant:
+            flag, reason = FLAG_REVIEW, "not_cited"
+        else:
+            flag, reason = FLAG_NOT_LOCATED, "not_located"
+    elif answer.status == "tidak_ada":
+        dropped = cited_ids  # a "no" has nothing to point at
+        if relevant:
+            boxes, flag, reason = relevant, FLAG_REVIEW, "detector_disagrees"
+    else:
+        dropped = cited_ids
+        flag, reason = FLAG_REVIEW, "model_unsure"
+    if _contradicts_itself(answer, asked):
+        flag, reason = FLAG_REVIEW, "contradicts_itself"
+
+    return OwnAnswer(
+        state="ok",
+        answer=answer.model_copy(update={"temuan_id": [f.id for f in cited]})
+        if answer.status == "ada"
+        else answer.model_copy(update={"temuan_id": []}),
+        boxes=boxes,
+        flag=flag,
+        flag_reason=reason,
+        dropped_ids=dropped,
+    )
+
+
+def answer_and_check(
+    generate: Callable[[int], str], detector: DetectorOutput, question: str, max_tries: int = 2
+) -> OwnAnswer:
+    """Call ``generate(attempt)`` and retry once on invalid JSON. Never guesses an answer."""
+    for attempt in range(max_tries):
+        parsed = parse_vlm_answer(generate(attempt))
+        if parsed is not None:
+            return check(parsed, detector, question)
+    return OwnAnswer(
+        state="error", answer=None, boxes=[], flag=None, flag_reason=None, dropped_ids=[]
+    )

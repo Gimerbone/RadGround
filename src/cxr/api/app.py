@@ -19,6 +19,7 @@ from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from PIL import Image
+from pydantic import Field, TypeAdapter, ValidationError
 from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartParser
@@ -39,6 +40,7 @@ from cxr.api.reviews import (
 from cxr.api.study import NotAnImage, Study, UnsupportedImage, read_study
 from cxr.checker import respond
 from cxr.contracts import Classification, DetectorOutput, VlmAnswer
+from cxr.pointing import MOST, Pointed, placed
 
 MAX_BYTES = 200 * 2**20
 REMEMBERED = 200  # pictures that the models need not look at again
@@ -46,6 +48,7 @@ ORIGINS = ["http://tauri.localhost", "tauri://localhost", "http://127.0.0.1:1420
 # FastAPI resolves annotations by name in the module, so these cannot live in create_app.
 ImageFile = Annotated[UploadFile, File()]
 Key = Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")]
+POINTED = TypeAdapter(Annotated[list[Pointed], Field(max_length=MOST)])
 # Uploads stay in memory. By default Starlette puts larger ones in a temporary file.
 MultiPartParser.spool_max_size = MAX_BYTES + 2**20
 
@@ -57,7 +60,7 @@ MESSAGES = {
     "not_an_image": "Berkas ini bukan PNG, JPEG, atau DICOM yang utuh.",
     "unsupported_image": "Berkas ini tidak berisi satu gambar rontgen skala abu yang bisa dibaca.",
     "invalid": "Permintaan tidak sesuai aturan.",
-    "no_model": "Model belum tersedia.",
+    "no_model": "AI belum tersedia.",
     "no_room": "Memori kartu grafis tidak cukup untuk menjawab. "
     "Tutup aplikasi lain yang memakainya, lalu coba lagi.",
     "error": "Layanan mengalami kesalahan.",
@@ -279,8 +282,17 @@ def create_app(
         return result.model_dump(mode="json")
 
     @app.post("/analyze")
-    def analyze(image: ImageFile, question: Annotated[str, Form(min_length=1, max_length=500)]):
+    def analyze(
+        image: ImageFile,
+        question: Annotated[str, Form(min_length=1, max_length=500)],
+        about: Annotated[str, Form(max_length=5000)] = "[]",
+    ):
+        """``about``: the boxes on the screen that the question points to, as JSON."""
         s = studies.get(image)
+        try:
+            pointed = POINTED.validate_json(about)
+        except ValidationError:
+            return problem(422, "invalid")
         if not question.strip():
             return problem(422, "invalid")
         if detector is None or answerer is None:
@@ -288,20 +300,24 @@ def create_app(
 
         def attempt(n: int, decided: VlmAnswer | None) -> str:
             try:
-                text = answerer.generate(s, found, question, n, decided)
+                text = answerer.generate(s, found, question, n, decided, boxes)
             except NoRoom:
                 text = None
             if text is None:  # after the except block, which would keep a half-loaded model alive
                 detector.make_room()
                 if classifier:
                     classifier.make_room()
-                text = answerer.generate(s, found, question, n, decided)
+                text = answerer.generate(s, found, question, n, decided, boxes)
             return text
 
         with one_at_a_time:
             found = detect_with(detector, s)
+            try:
+                boxes = placed(pointed, found)
+            except ValueError:
+                return problem(422, "invalid")
             classes = classify_with(classifier, s, found) if classifier else None
-            checked = respond(attempt, found, question, detector.hits, classes)
+            checked = respond(attempt, found, question, detector.hits, classes, about=boxes)
         return {
             "detector": found.model_dump(mode="json"),
             "checked": checked.model_dump(mode="json"),

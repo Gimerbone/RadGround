@@ -1,13 +1,7 @@
 import json
 
-from cxr.checker import (
-    DISCLAIMER,
-    FLAG_NOT_LOCATED,
-    FLAG_REVIEW,
-    answer_and_check,
-    check,
-)
 from cxr.contracts import VlmAnswer, build_detector_output
+from cxr.vlm.alone import FLAG_NOT_LOCATED, FLAG_REVIEW, answer_and_check, check
 
 W = H = 1000
 LEFT_OF_PICTURE = (50, 700, 300, 900)  # patient's right, lower zone
@@ -107,15 +101,6 @@ def test_retry_once_then_error():
 
     r = answer_and_check(broken, DET, Q)
     assert r.state == "error" and r.answer is None and r.boxes == [] and calls == [0, 1]
-
-
-def test_disclaimer_always_present():
-    for r in (check(ans("ada", ["F1"]), DET, Q), answer_and_check(lambda _: "", DET, Q)):
-        assert (
-            r.disclaimer
-            == DISCLAIMER
-            == ("Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter.")
-        )
 
 
 OPEN = "Kelainan apa yang tampak pada foto ini?"

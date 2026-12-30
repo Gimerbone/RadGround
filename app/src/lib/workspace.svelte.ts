@@ -4,7 +4,7 @@
  */
 import { Batch, faultOfFile, type Fault } from './batch.svelte';
 import { ServiceError, type CxrClient, type ServiceClient } from './client';
-import type { Analysis, Classification, DetectorOutput, Health, Label, Review, Study } from './contracts';
+import { MOST_POINTED, type Analysis, type Classification, type DetectorOutput, type Health, type Label, type Pointed, type Review, type Study } from './contracts';
 import { createDemoClient, drawDemoPicture } from './demo';
 import { StartError, type Desktop } from './desktop';
 import type { Disk } from './disk';
@@ -22,10 +22,14 @@ import {
   freeId,
   fromAi,
   fromReview,
+  numberOf,
+  originOf,
+  removedFrom,
   sameEdits,
   type DoctorFinding,
   type Edits,
 } from './review';
+import { numbersIn } from './text';
 
 export type ServiceState =
   | { kind: 'starting' }
@@ -115,7 +119,11 @@ export class Workspace {
   conflict = $state.raw<{ current: Review; status: Review['status'] } | null>(null);
   leaving = $state.raw<((choice: LeaveChoice) => void) | null>(null);
 
-  answer = $state.raw<{ question: string; analysis: Analysis } | null>(null);
+  answer = $state.raw<{ question: string; about: Pointed[]; analysis: Analysis } | null>(null);
+  /** The boxes that the next question points to, by the ID of the finding. */
+  about = $state.raw<string[]>([]);
+  /** Those of them that the last question named. The next question may name others. */
+  #named: string[] = [];
   asking = $state(false);
   askProblem = $state.raw<Problem | null>(null);
 
@@ -344,6 +352,7 @@ export class Workspace {
     this.selected = this.hovered = null;
     this.preview = null;
     this.pending = null;
+    this.about = this.#named = [];
   }
 
   #load(review: Review): void {
@@ -470,6 +479,11 @@ export class Workspace {
 
   get edits(): Edits {
     return this.history.present;
+  }
+
+  /** The doctor's list is no longer what the AI found. */
+  get changedAi(): boolean {
+    return this.edits.findings.some((f) => originOf(f, this.ai) !== 'ai') || removedFrom(this.edits, this.ai).length > 0;
   }
 
   get selectedFinding(): DoctorFinding | undefined {
@@ -630,6 +644,19 @@ export class Workspace {
     return this.models.vlm !== null && this.models.detector !== null;
   }
 
+  /** The findings that the next question points to, in the order of the list. */
+  get pointed(): DoctorFinding[] {
+    return this.edits.findings.filter((f) => this.about.includes(f.id));
+  }
+
+  /** Points to a box, or no longer. `key`: of a finding, or of the AI's box that it came from. */
+  point = (key: string): void => {
+    const id = this.edits.findings.find((f) => f.id === key || f.aiId === key)?.id;
+    if (!id) return;
+    if (this.about.includes(id)) this.about = this.about.filter((other) => other !== id);
+    else if (this.pointed.length < MOST_POINTED) this.about = [...this.about, id];
+  };
+
   async ask(question: string): Promise<void> {
     const { current } = this;
     const client = this.#client;
@@ -638,14 +665,27 @@ export class Workspace {
       this.askProblem = NOT_RUNNING;
       return;
     }
+    // "Apa arti kotak 2?" points to it like a click does.
+    const numbers = numbersIn(question);
+    const known = this.edits.findings.map((f) => f.id);
+    const missing = numbers.find((number) => !known.includes(`D${number}`));
+    if (missing !== undefined) {
+      this.askProblem = { message: `Tidak ada kotak ${missing} pada foto ini.`, detail: '', restart: false };
+      return;
+    }
+    this.about = this.about.filter((id) => !this.#named.includes(id));
+    this.#named = numbers.map((number) => `D${number}`).filter((id) => !this.about.includes(id));
+    this.about = [...new Set([...this.about, ...this.#named])].slice(0, MOST_POINTED);
+    const about = this.pointed.map((f): Pointed => ({ number: numberOf(f.id), label: f.label, box_xyxy_px: f.box }));
     const { signal } = this.#restartJob('ask');
     this.answer = null;
     this.askProblem = null;
     this.asking = true;
     try {
-      const analysis = await this.batch.urgent(() => client.analyze(current.file, question, current.study, signal));
-      if (!signal.aborted) this.answer = { question, analysis };
-      if (analysis.checked.answer?.alasan && this.warm === 'cold') this.warm = 'ready';
+      const analysis = await this.batch.urgent(() => client.analyze(current.file, question, about, current.study, signal));
+      if (!signal.aborted) this.answer = { question, about, analysis };
+      const { verdict } = analysis.checked; // the other two are given without waiting for the language model
+      if (verdict !== 'possible' && verdict !== 'cannot_judge' && this.warm === 'cold') this.warm = 'ready';
     } catch (error) {
       if (!signal.aborted && !isAbort(error)) this.askProblem = problemOf(error);
     } finally {

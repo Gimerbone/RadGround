@@ -50,7 +50,9 @@ if os.environ.get("E2E_MODELS"):
         found = [(n, s, (a * w, b * h, c * w, d * h)) for n, s, (a, b, c, d) in findings]
         return build_detector_output(study.study_id, w, h, found, study.midline_px)
 
-    def generate(study, found, question, attempt, decided):
+    def generate(study, found, question, attempt, decided, about):
+        if about:
+            return "Batasnya tampak tegas."
         if decided is None:
             return "Di bagian tengah dada terdapat jantung.\n\n```json\n[]\n```"
         side = "kiri" if "mana" in question else "kanan"

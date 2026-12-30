@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +19,7 @@ from transformers import (
 )
 from transformers.utils.logging import disable_progress_bar
 
-from cxr.contracts import DetectorOutput, VlmAnswer, free_answer_ended
+from cxr.contracts import DetectorOutput, Finding, VlmAnswer, free_answer_ended
 from cxr.data.dicom import LONGEST, resize_longest
 from cxr.geometry import pad_to_square
 from cxr.vlm.prompt import before_echo, beginning, echoes, free_messages, messages
@@ -141,10 +141,16 @@ def answer(
 
 @torch.inference_mode()
 def talk(
-    vlm: Vlm, pixels: np.ndarray, question: str, found: DetectorOutput, attempt: int = 0
+    vlm: Vlm,
+    pixels: np.ndarray,
+    question: str,
+    found: DetectorOutput,
+    attempt: int = 0,
+    about: Sequence[Finding] = (),
 ) -> str:
-    """A free answer in plain sentences, for questions that the boxes cannot answer."""
-    inputs = _inputs(vlm, free_messages(prepared(pixels), question, found))
+    """A free answer in plain sentences, for questions that the boxes cannot answer, or about
+    boxes that the doctor points to."""
+    inputs = _inputs(vlm, free_messages(prepared(pixels), question, found, about))
     asked = inputs["input_ids"].shape[1]
 
     def text_of(ids: torch.Tensor) -> str:

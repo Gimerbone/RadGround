@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from cxr import releases
 from cxr.api.study import Study
-from cxr.contracts import DetectorOutput, VlmAnswer
+from cxr.contracts import DetectorOutput, Finding, VlmAnswer
 
 NEEDED_GPU_BYTES = 7 * 2**29  # 3.5 GiB. Measured: 3.3 GiB at the highest point
 
@@ -24,8 +24,8 @@ class Answerer:
     version: str
     # The text of one attempt at an answer. Called again with 1 when attempt 0 was invalid. The
     # last argument is what the boxes decided: then the text is contract B with a reason. With
-    # None the model answers freely, in plain sentences.
-    generate: Callable[[Study, DetectorOutput, str, int, VlmAnswer | None], str]
+    # None the model answers freely, in plain sentences, and perhaps ``about`` some boxes.
+    generate: Callable[..., str]
     prepare: Callable[[], None] = lambda: None  # load it before the first question comes
 
 
@@ -76,12 +76,13 @@ def load_answerer(folder: Path) -> Answerer | None:
         question: str,
         attempt: int,
         decided: VlmAnswer | None = None,
+        about: Sequence[Finding] = (),
     ) -> str:
         with _full_means_no_room():
             from cxr.vlm.infer import answer, talk
 
             if decided is None:
-                return talk(ready(), study.pixels, question, found, attempt)
+                return talk(ready(), study.pixels, question, found, attempt, about)
             return answer(ready(), study.pixels, question, found, attempt, decided)
 
     return Answerer(release["version"], generate, prepare)

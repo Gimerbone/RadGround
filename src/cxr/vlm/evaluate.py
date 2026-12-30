@@ -24,12 +24,13 @@ import torch
 from PIL import Image
 
 from cxr import releases
-from cxr.checker import answer_and_check, respond
+from cxr.checker import CheckedAnswer, respond
 from cxr.contracts import DetectorOutput, VlmAnswer, build_detector_output
 from cxr.data.annotations import truth_from_json
 from cxr.data.vqa_build import ImageCase, VqaRow, build_rows
 from cxr.eval.metrics import bootstrap_by_image, yes_no_metrics
 from cxr.gates import ROOT, require
+from cxr.vlm.alone import OwnAnswer, answer_and_check
 
 MIN_READERS = 2
 
@@ -49,11 +50,22 @@ def true_boxes(case: ImageCase) -> DetectorOutput:
     return build_detector_output(case.truth.image_id, case.width, case.height, boxes, case.midline)
 
 
-def score(rows: list[VqaRow], results: list) -> dict:
-    said = [r.answer.status if r.answer else None for r in results]
+def of_app(r: CheckedAnswer) -> tuple[str | None, str | None]:
+    """Status and why the reader is warned, the same for the app and for MedGemma alone."""
+    said = {"found": "ada", "not_found": "tidak_ada", None: None, "general": None}
+    return said.get(r.verdict, "tidak_yakin"), r.verdict if r.warn else None
+
+
+def of_medgemma(r: OwnAnswer) -> tuple[str | None, str | None]:
+    return r.answer and r.answer.status, r.flag_reason
+
+
+def score(rows: list[VqaRow], results: list[tuple[str | None, str | None]]) -> dict:
+    """``results``: status and, if it was flagged, why."""
+    said = [status for status, _ in results]
     pairs = [(row.stratum, s) for row, s in zip(rows, said, strict=True)]
     right = np.array([s == row.target.status for s, row in zip(said, rows, strict=True)])
-    flagged = np.array([bool(r.flag) for r in results])
+    flagged = np.array([bool(why) for _, why in results])
     interval = bootstrap_by_image(
         list(zip(rows, pairs, strict=True)),
         lambda both: both[0].image_id,
@@ -63,7 +75,7 @@ def score(rows: list[VqaRow], results: list) -> dict:
         "balanced_accuracy_95": [interval.low, interval.high],
         "answers": dict(Counter(map(str, said))),
         "flagged": float(flagged.mean()),
-        "reasons": dict(Counter(str(r.flag_reason) for r in results)),
+        "reasons": dict(Counter(str(why) for _, why in results)),
         "right_when_flagged": float(right[flagged].mean()) if flagged.any() else None,
         "right_without_flag": float(right[~flagged].mean()) if (~flagged).any() else None,
     }
@@ -124,12 +136,12 @@ def main() -> None:
                 return text
 
             if name == "app":
-                results.append(respond(attempt, found, row.question, boxes["hits"]))
+                results.append(of_app(respond(attempt, found, row.question, boxes["hits"])))
                 continue
             # Without boxes there is nothing to check against, so only the answer counts.
             case = cases[row.image_id]
             empty = build_detector_output(row.image_id, case.width, case.height, [], case.midline)
-            results.append(answer_and_check(attempt, found or empty, row.question))
+            results.append(of_medgemma(answer_and_check(attempt, found or empty, row.question)))
         report[name] = score(rows, results) | {
             "asked_medgemma": len({r["key"] for r in raw}),
             "second_tries": sum(r["attempt"] > 0 for r in raw),

@@ -2,9 +2,9 @@ import json
 
 import pytest
 
-from cxr.checker import FLAG_REVIEW, respond
+from cxr.checker import claimed_findings, denied_findings, respond
 from cxr.contracts import build_detector_output
-from cxr.decision import ANY, HitRate, decide
+from cxr.decision import ANY, decide
 
 RIGHT, LEFT, HEART = (50, 700, 300, 900), (700, 100, 950, 300), (300, 500, 750, 800)
 DET = build_detector_output(
@@ -14,7 +14,8 @@ DET = build_detector_output(
     [("Pleural effusion", 0.9, RIGHT), ("Cardiomegaly", 0.8, HEART), ("Nodule/Mass", 0.5, LEFT)],
 )
 EMPTY = build_detector_output("x", 1000, 1000, [])
-HITS = {"Pleural effusion": (30, 50), "Pneumothorax": (0, 5), "Atelectasis": (1, 6), ANY: (9, 10)}
+HITS = {"Pleural effusion": (30, 50), "Cardiomegaly": (9, 10), "Pneumothorax": (0, 5),
+        "Atelectasis": (1, 6), ANY: (9, 10)}  # fmt: skip
 
 
 def said(question, detector=DET, hits=HITS):
@@ -26,7 +27,8 @@ def test_a_box_means_yes():
     expected = ("ada", "Tampak Pleural effusion (sisi kanan, zona bawah).", ["F1"])
     for question in ("Apakah ada efusi pleura?", "Di mana letak efusi pleura?"):
         assert said(question) == expected
-    assert decide("Apakah ada efusi pleura?", DET, HITS).hit_rates == []
+    d = decide("Apakah ada efusi pleura?", DET, HITS)
+    assert (d.verdict, d.note) == ("found", "")
 
 
 def test_no_box_means_no_with_what_that_is_worth():
@@ -35,7 +37,17 @@ def test_no_box_means_no_with_what_that_is_worth():
         "tidak_ada",
         "AI tidak menemukan Pleural effusion.",
     )
-    assert d.hit_rates == [HitRate(label="Pleural effusion", found=30, images=50)]
+    assert d.verdict == "not_found" and d.note == (
+        "Saat diuji, AI melewatkan Pleural effusion pada sekitar 40 dari 100 foto yang memilikinya."
+    )
+
+
+def test_shares_are_never_rounded_to_all_or_none():
+    asked = "Apakah ada efusi pleura atau pneumotoraks?"
+    note = decide(asked, EMPTY, {"Pleural effusion": (999, 1000), "Pneumothorax": (0, 47)}).note
+    assert "Pleural effusion pada sekitar 1 dari 100 foto dan Pneumothorax pada semua foto" in note
+    note = decide("Apakah ada pneumotoraks?", EMPTY, {"Pneumothorax": (1, 1000)}).note
+    assert "sekitar 99 dari 100 foto" in note and note.endswith("Periksa sendiri fotonya.")
 
 
 @pytest.mark.parametrize("question", ["Apakah ada pneumotoraks?", "Apakah ada atelektasis?",
@@ -69,7 +81,9 @@ def test_open_questions():
     status, text, ids = said("Kelainan apa yang tampak pada foto ini?")
     assert status == "ada" and ids == ["F1", "F2", "F3"] and text.startswith("Tampak 3 temuan: ")
     status, text, _ = said("Apakah foto ini normal?", EMPTY)
-    assert status == "tidak_ada" and "14 jenis temuan" in text
+    assert (status, text) == ("tidak_ada", "AI tidak menemukan kelainan pada foto ini.")
+    note = decide("Apakah foto ini normal?", EMPTY, HITS).note
+    assert "14 jenis kelainan" in note and "melewatkan sekitar 10 dari 100 foto" in note
     assert said("Apakah foto ini normal?", EMPTY, {})[0] == "tidak_yakin"
 
 
@@ -98,37 +112,91 @@ def ask(question, reason, detector=DET, status="ada"):
     return respond(generate, detector, question, HITS), asked
 
 
+EFFUSION, OPEN = "Apakah ada efusi pleura?", "Kelainan apa yang tampak pada foto ini?"
+
+
 @pytest.mark.parametrize(
-    ("question", "detector", "reason", "problem"),
+    ("question", "detector", "reason", "kept"),
     [
-        ("Apakah ada efusi pleura?", DET, "Sudut kanan bawah tumpul.", None),
-        ("Apakah ada efusi pleura?", DET, "Sudut kostofrenikus tidak terlihat jelas.", None),
-        ("Apakah ada efusi pleura?", DET, "Tidak tampak efusi pleura.", "explanation_disagrees"),
-        ("Apakah ada efusi pleura?", DET, "Paru tampak normal.", "explanation_disagrees"),
-        ("Apakah ada efusi pleura?", DET, "Bentuknya tidak normal.", None),
-        ("Apakah ada efusi pleura?", DET, "Tampak juga pneumotoraks.", "finding_mismatch"),
-        ("Apakah ada efusi pleura?", DET, "Tampak juga kardiomegali.", None),
-        ("Apakah ada efusi pleura?", DET, "Terlihat di kiri.", "side_mismatch"),
-        ("Apakah ada efusi pleura?", DET, "Terlihat di zona atas.", "zone_mismatch"),
-        ("Apakah ada efusi pleura?", EMPTY, "Kedua sudut tajam.", None),
-        ("Apakah ada efusi pleura?", EMPTY, "Tidak tampak efusi pleura.", None),
-        ("Apakah ada efusi pleura?", EMPTY, "Tampak efusi pleura.", "explanation_disagrees"),
-        ("Apa kelainannya, temuan apa?", EMPTY, "Tampak nodul.", "explanation_disagrees"),
-        ("Apa kelainannya, temuan apa?", DET, "Jantung tampak normal.", None),
+        (EFFUSION, DET, "Sudut kanan bawah tumpul.", True),
+        (EFFUSION, DET, "Sudut kostofrenikus tidak terlihat jelas.", True),
+        (EFFUSION, DET, "Tampak juga kardiomegali.", True),
+        (EFFUSION, DET, "Bentuknya tidak normal.", True),
+        # Against the boxes, or beyond them.
+        (EFFUSION, DET, "Tidak tampak efusi pleura.", False),
+        (EFFUSION, DET, "Paru tampak normal.", False),
+        (EFFUSION, DET, "Tampak juga pneumotoraks.", False),
+        (EFFUSION, DET, "Terlihat di kiri.", False),
+        (EFFUSION, DET, "Terlihat di zona atas.", False),
+        (EFFUSION, DET, "Tampak efusi pleura kiri.", False),
+        (EFFUSION, DET, "Ini khas untuk gagal jantung.", False),
+        # Nothing was found: no sign of the opposite, and no "no" that the boxes cannot give.
+        (EFFUSION, EMPTY, "Kedua sudut tajam.", True),
+        (EFFUSION, EMPTY, "Tidak tampak efusi pleura.", True),
+        (EFFUSION, EMPTY, "Tidak tampak pneumotoraks.", False),
+        (EFFUSION, EMPTY, "Tampak efusi pleura.", False),
+        (EFFUSION, EMPTY, "Sudut kanan bawah tumpul.", False),
+        (OPEN, EMPTY, "Tampak nodul.", False),
+        (OPEN, EMPTY, "Tidak ada tanda-tanda kelainan yang terlihat.", False),
     ],
 )
-def test_a_reason_against_the_boxes_is_flagged(question, detector, reason, problem):
+def test_only_sentences_that_fit_the_verdict_are_kept(question, detector, reason, kept):
     r, _ = ask(question, reason, detector)
-    assert (r.flag_reason, r.flag) == (problem, FLAG_REVIEW if problem else None)
-    assert r.decided_by == "boxes" and r.answer.alasan == reason
+    d = decide(question, detector, HITS)
+    assert (r.verdict, r.warn, r.boxes) == (d.verdict, False, d.boxes)
+    assert r.text == " ".join([d.says[0], *([reason] if kept else []), *d.says[1:]])
+
+
+def test_the_owners_example_becomes_one_text():
+    reason = (
+        "Foto rontgen dada frontal ini menunjukkan tulang dada, tulang belakang, dan tulang "
+        "selangka yang jelas. Tidak ada tanda-tanda kelainan seperti pneumothoraks, pneumonitis, "
+        "atau lesi parenkim yang terlihat."
+    )
+    r, _ = ask(OPEN, reason, EMPTY)
+    assert r.text == (
+        "AI tidak menemukan kelainan pada foto ini. Foto rontgen dada frontal ini menunjukkan "
+        "tulang dada, tulang belakang, dan tulang selangka yang jelas."
+    )
+    assert r.note == (
+        "AI hanya mengenal 14 jenis kelainan, dan saat diuji melewatkan sekitar 10 dari 100 foto "
+        "yang ada kelainannya."
+    )
 
 
 def test_medgemma_is_not_asked_when_the_boxes_cannot_judge():
     r, asked = ask("Apakah ada pneumotoraks?", "Paru mengembang baik.")
-    assert (r.answer.status, r.answer.alasan, r.flag_reason) == ("tidak_yakin", "", "cannot_judge")
-    assert asked == [] and r.hit_rates == [HitRate(label="Pneumothorax", found=0, images=5)]
+    assert (r.verdict, r.warn, asked) == ("cannot_judge", True, [])
+    assert r.text == "AI ini belum bisa menilai ada tidaknya Pneumothorax."
+    assert "melewatkan Pneumothorax pada semua foto yang memilikinya. Periksa sendiri" in r.note
 
 
-def test_the_answer_of_the_boxes_stands_without_a_reason():
-    r = respond(lambda n, decided: "rusak", DET, "Apakah ada efusi pleura?", HITS)
-    assert (r.state, r.answer.status, r.answer.alasan, r.flag) == ("ok", "ada", "", None)
+def test_the_verdict_stands_without_a_reason():
+    r = respond(lambda n, decided: "rusak", DET, EFFUSION, HITS)
+    assert (r.verdict, r.text) == ("found", "Tampak Pleural effusion (sisi kanan, zona bawah).")
+
+
+def test_no_model_is_ever_named():
+    for question in (EFFUSION, OPEN, "Apakah ada pneumotoraks?", "Organ apa ini?"):
+        for detector in (DET, EMPTY):
+            r, _ = ask(question, "Sudut tajam.", detector)
+            shown = f"{r.text} {r.note}".lower()
+            assert not any(w in shown for w in ("medgemma", "kotak", "penanda", "klasifikasi"))
+
+
+@pytest.mark.parametrize(
+    ("text", "claimed", "denied"),
+    [
+        (
+            "Tidak ada kelainan seperti efusi pleura, nodul, atau konsolidasi yang terlihat.",
+            set(),
+            {"Pleural effusion", "Nodule/Mass", "Consolidation"},
+        ),
+        ("Tidak tampak efusi pleura, tampak nodul.", {"Nodule/Mass"}, {"Pleural effusion"}),
+        ("Tidak ada nodul, konsolidasi di kiri.", {"Consolidation"}, {"Nodule/Mass"}),
+        ("Tidak ada nodul tetapi konsolidasi.", {"Consolidation"}, {"Nodule/Mass"}),
+        ("Tampak nodul, bukan konsolidasi.", {"Nodule/Mass"}, {"Consolidation"}),
+    ],
+)
+def test_a_no_counts_for_the_whole_list(text, claimed, denied):
+    assert (claimed_findings(text), denied_findings(text)) == (claimed, denied)

@@ -13,17 +13,18 @@ import {
   HealthSchema,
   ReviewSchema,
   StudySchema,
-  VlmAnswerSchema,
+  PointedSchema,
   type DetectorOutput,
+  type Pointed,
   type Study,
 } from '../src/lib/contracts';
-import { createDemoClient, DEMO_QUESTIONS } from '../src/lib/demo';
+import { createDemoClient, DEMO_POINTED, DEMO_QUESTIONS } from '../src/lib/demo';
 import { patientSide, zone, type Box } from '../src/lib/geometry';
 import python from './fixtures/contracts.json';
 
 const WIDTH = 2336;
 const HEIGHT = 2836;
-const study = (midline_px: number | null = python.analyses.agree.detector.midline_px): Study => ({
+const study = (midline_px: number | null = python.analyses.found.detector.midline_px): Study => ({
   study_id: 'a'.repeat(64),
   kind: 'dicom',
   width: WIDTH,
@@ -36,7 +37,7 @@ const study = (midline_px: number | null = python.analyses.agree.detector.midlin
 });
 
 /** A valid response with one change made to it. */
-function changed(edit: (body: any) => void, from: keyof typeof python.analyses = 'agree'): unknown {
+function changed(edit: (body: any) => void, from: keyof typeof python.analyses = 'found'): unknown {
   const body = structuredClone(python.analyses[from]);
   edit(body);
   return body;
@@ -49,21 +50,19 @@ describe('same as the Python contracts', () => {
   });
 
   it('field names and choices', () => {
-    const { DetectorOutput, Classification, VlmAnswer, CheckedAnswer } = python.schemas;
+    const { DetectorOutput, Classification, CheckedAnswer, Pointed } = python.schemas;
     expect(Object.keys(ClassificationSchema.pipe[0].entries)).toEqual(Object.keys(Classification.properties));
     expect(Object.keys(ClassScoreSchema.entries)).toEqual(Object.keys(Classification.$defs.ClassScore.properties));
     const detector = DetectorOutputSchema.pipe[0].entries;
     expect(Object.keys(detector)).toEqual(Object.keys(DetectorOutput.properties));
     expect(Object.keys(FindingSchema.entries)).toEqual(Object.keys(DetectorOutput.$defs.Finding.properties));
-    expect(Object.keys(VlmAnswerSchema.entries)).toEqual(Object.keys(VlmAnswer.properties));
+    expect(Object.keys(PointedSchema.entries)).toEqual(Object.keys(Pointed.properties));
     expect(Object.keys(CheckedAnswerSchema.entries)).toEqual(Object.keys(CheckedAnswer.properties));
 
     expect(FindingSchema.entries.side.options).toEqual(DetectorOutput.$defs.Finding.properties.side.enum);
     expect(FindingSchema.entries.zone.options).toEqual(DetectorOutput.$defs.Finding.properties.zone.enum);
-    expect(VlmAnswerSchema.entries.status.options).toEqual(VlmAnswer.properties.status.enum);
-    expect(CheckedAnswerSchema.entries.state.options).toEqual(CheckedAnswer.properties.state.enum);
-    const reasons = CheckedAnswer.properties.flag_reason.anyOf.find((option) => 'enum' in option);
-    expect(CheckedAnswerSchema.entries.flag_reason.wrapped.options).toEqual(reasons?.enum);
+    const verdicts = CheckedAnswer.properties.verdict.anyOf.flatMap((option) => ('enum' in option ? option.enum : 'const' in option ? [option.const] : []));
+    expect(CheckedAnswerSchema.entries.verdict.wrapped.options).toEqual(verdicts);
   });
 
   it.each(Object.entries(python.analyses))('accepts %s from the real checker unchanged', (_, body) => {
@@ -87,7 +86,7 @@ describe("the patient's side", () => {
 describe('refuses', () => {
   const cases: [string, unknown][] = [
     ['an unknown field', changed((b) => (b.detector.extra = 1))],
-    ['a missing field', changed((b) => delete b.checked.flag)],
+    ['a missing field', changed((b) => delete b.checked.note)],
     ['an unknown finding name', changed((b) => (b.detector.findings[0].label = 'Efusi pleura'))],
     ['a score above 1', changed((b) => (b.detector.findings[0].score = 81))],
     ['a wrong side', changed((b) => (b.detector.findings[0].side = 'kiri'))],
@@ -99,12 +98,12 @@ describe('refuses', () => {
     ['a double ID', changed((b) => (b.detector.findings[1].id = 'F1'))],
     ['an ID that is not F1, F2 ...', changed((b) => (b.detector.findings[1].id = 'F0'))],
     ['a checked box that differs from the detector', changed((b) => (b.checked.boxes[0].score = 0.5))],
-    ['a citation without a box', changed((b) => (b.checked.boxes = []))],
-    ['an error state with an answer', changed((b) => (b.checked.state = 'error'))],
-    ['a flag without a reason', changed((b) => (b.checked.flag_reason = null), 'side_mismatch')],
-    ['two answers at once', changed((b) => (b.checked.free = 'Jantung.'))],
-    ['no answer at all', changed((b) => (b.checked.free = null), 'free')],
-    ['a free answer by the boxes', changed((b) => (b.checked.decided_by = 'boxes'), 'free')],
+    ['"found" without a box', changed((b) => (b.checked.boxes = []))],
+    ['"not found" with a box', changed((b) => (b.checked.verdict = 'not_found'))],
+    ['a verdict without a text', changed((b) => (b.checked.text = ' '))],
+    ['a text without a verdict', changed((b) => (b.checked.text = 'Jantung.'), 'no_answer')],
+    ['a doubtful verdict without a warning', changed((b) => (b.checked.warn = false), 'possible')],
+    ['an unknown verdict', changed((b) => (b.checked.verdict = 'maybe'))],
     ['no body', null],
   ];
   it.each(cases)('%s', (_, body) => {
@@ -125,19 +124,18 @@ describe('refuses', () => {
       (f: any[]) => (f[0].right = 101),
     ])
       expect(() => checkClasses(body(edit))).toThrow(ServiceError);
-    expect(() => checkAnalysis(changed((b) => (b.checked.hints = []), 'possible'), study())).toThrow(ServiceError);
   });
 
   it('a result for another picture', () => {
-    const { agree } = python.analyses;
-    expect(() => checkAnalysis(agree, study())).not.toThrow();
-    expect(() => checkAnalysis(agree, { ...study(), width: WIDTH + 1 })).toThrow(ServiceError);
-    expect(() => checkDetector(agree.detector, study(500))).toThrow(ServiceError);
+    const { found } = python.analyses;
+    expect(() => checkAnalysis(found, study())).not.toThrow();
+    expect(() => checkAnalysis(found, { ...study(), width: WIDTH + 1 })).toThrow(ServiceError);
+    expect(() => checkDetector(found.detector, study(500))).toThrow(ServiceError);
   });
 });
 
 describe('API.md', () => {
-  const ai = python.analyses.agree.detector as DetectorOutput;
+  const ai = python.analyses.found.detector as DetectorOutput;
   const review = () => ({
     study_id: 'a'.repeat(64),
     revision: 2,
@@ -202,16 +200,25 @@ describe('demo', () => {
     const opened = parse(StudySchema, await demo.study(picture), '');
     expect((await demo.detect(picture, opened)).findings).toHaveLength(3);
     for (const question of DEMO_QUESTIONS) {
-      const { answer, free } = (await demo.analyze(picture, question, opened)).checked;
-      const texts = answer ? [answer.jawaban, answer.alasan] : [free];
-      expect(texts.every((text) => !text || text.startsWith('[Demo]'))).toBe(true);
+      expect((await demo.analyze(picture, question, [], opened)).checked.text).toMatch(/^\[Demo\] /);
     }
+  });
+
+  it('answers about each of its boxes, but only about one', async () => {
+    const opened = await demo.study(picture);
+    const about = (await demo.detect(picture, opened)).findings.map((f, i): Pointed => ({ number: i + 1, label: f.label, box_xyxy_px: f.box_xyxy_px }));
+    for (const box of about) {
+      const { text } = (await demo.analyze(picture, DEMO_POINTED[0]!, [box], opened)).checked;
+      expect(text).toContain(`[Demo] Kotak ${box.number}: ${box.label}`);
+    }
+    await expect(demo.analyze(picture, DEMO_POINTED[0]!, about, opened)).rejects.toThrow(ServiceError);
+    await expect(demo.analyze(picture, DEMO_POINTED[0]!, [], opened)).rejects.toThrow(ServiceError);
   });
 
   it('never works on any other file', async () => {
     const own = new File(['demo'], 'pasien.dcm');
     const opened = await demo.study(picture);
-    for (const call of [demo.study(own), demo.render(own), demo.detect(own, opened), demo.analyze(own, DEMO_QUESTIONS[0]!, opened)]) {
+    for (const call of [demo.study(own), demo.render(own), demo.detect(own, opened), demo.analyze(own, DEMO_QUESTIONS[0]!, [], opened)]) {
       await expect(call).rejects.toThrow(ServiceError);
     }
   });

@@ -4,11 +4,11 @@ On the validation pictures the boxes alone answer "is there X?" better than MedG
 yes too often (docs/models.md). So the status and the sentence of an answer are written here, and
 MedGemma only explains them.
 
-* A box is shown: ``ada``.
-* No box: ``tidak_ada``, together with how often the box model finds this finding at all.
-* No box, but the classifier suspects it (``Classification``): ``tidak_yakin`` with ``hints``, which
-  the app shows as "Mungkin ada". The classifier never takes a box away.
-* No box of a finding that the box model hardly ever finds: ``tidak_yakin``. There, "no box" says
+* A box is shown: ``found``.
+* No box: ``not_found``, together with how often the box model misses this finding.
+* No box, but the classifier suspects it (``Classification``): ``possible``. The classifier never
+  takes a box away.
+* No box of a finding that the box model hardly ever finds: ``cannot_judge``. There, "no box" says
   nothing, and "tidak ada" would be a false comfort.
 * The question is about one region, such as the lungs: only findings of that region count.
 * The question is not about findings (``cxr.question``): ``None``, and MedGemma answers freely.
@@ -20,8 +20,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from cxr.contracts import Classification, ClassScore, DetectorOutput, Finding, VlmAnswer
 from cxr.labels import FINDINGS
 from cxr.question import REGIONS, read
@@ -31,26 +29,28 @@ JUDGES = 0.2  # with a box on fewer of the pictures that have the finding, "no b
 
 # finding or region -> (pictures with such a box, pictures with such a finding)
 Hits = Mapping[str, Sequence[int]]
-
-
-class HitRate(BaseModel):
-    """On how many validation pictures with this finding the box model showed a box of it."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    label: Literal[FINDINGS] | None  # type: ignore[valid-type]  # None: any finding ...
-    region: Literal[tuple(REGIONS)] | None = None  # type: ignore[valid-type]  # ... of this region
-    found: int = Field(ge=0)
-    images: int = Field(gt=0)
+Verdict = Literal["found", "possible", "not_found", "cannot_judge"]
+_STATUS = {"found": "ada", "not_found": "tidak_ada"}
 
 
 @dataclass(frozen=True)
 class Decision:
-    answer: VlmAnswer  # without a reason
+    verdict: Verdict
+    says: list[str]  # sentences, the verdict itself first
+    note: str  # what the verdict is worth
     boxes: list[Finding]  # what the answer rests on
     asked: frozenset[str]  # empty: a question about any finding
-    hit_rates: list[HitRate]  # of what was asked for and not found
     hints: list[ClassScore]  # suspected by the classifier, without a box
+
+    @property
+    def answer(self) -> VlmAnswer:
+        """In MedGemma's own format, without a reason."""
+        return VlmAnswer(
+            status=_STATUS.get(self.verdict, "tidak_yakin"),
+            jawaban=" ".join(self.says),
+            alasan="",
+            temuan_id=[f.id for f in self.boxes],
+        )
 
 
 def _join(items: Sequence[str], word: str = "dan") -> str:
@@ -73,10 +73,43 @@ def _listed(findings: Sequence[Finding]) -> str:
     return _join(parts)
 
 
-def _rate(hits: Hits, name: str) -> HitRate | None:
+def _judges(hits: Hits, name: str) -> bool:
     found, images = hits.get(name, (0, 0))
-    label, region = (name if name in names else None for names in (FINDINGS, REGIONS))
-    return HitRate(label=label, region=region, found=found, images=images) if images else None
+    return found >= JUDGES * images > 0
+
+
+def rules_out(label: str, detector: DetectorOutput, hits: Hits) -> bool:
+    """May the app say that this finding is not there?"""
+    return _judges(hits, label) and label not in {f.label for f in detector.findings}
+
+
+def _of_100(part: int, whole: int) -> str:
+    """Never "all" or "none" by rounding."""
+    if part in (0, whole):
+        return "semua foto" if part else "tidak satu pun foto"
+    return f"sekitar {min(99, max(1, round(100 * part / whole)))} dari 100 foto"
+
+
+def _missed(hits: Hits, names: Sequence[str]) -> str:
+    """How often the boxes miss what was asked for."""
+    known = {n: _of_100(hits[n][1] - hits[n][0], hits[n][1]) for n in names if n in hits}
+    if ANY in known:
+        return (
+            f"AI hanya mengenal {len(FINDINGS)} jenis kelainan, dan saat diuji melewatkan "
+            f"{known[ANY]} yang ada kelainannya."
+        )
+    if not known:
+        return ""
+    listed = _join([f"{_called(n)} pada {share}" for n, share in known.items()])
+    return f"Saat diuji, AI melewatkan {listed} yang memilikinya."
+
+
+def _worth(hints: Sequence[ClassScore]) -> str:
+    """How often such suspicions are right."""
+    shares = [f"{_of_100(h.right, h.hints)} untuk {h.label}" for h in hints]
+    if len(hints) == 1:
+        shares = [_of_100(hints[0].right, hints[0].hints)]
+    return f"Saat diuji, dugaan seperti ini benar pada {_join(shares)}."
 
 
 def _called(name: str) -> str:
@@ -110,9 +143,8 @@ def decide(
     missing += [r for r in q.regions if not REGIONS[r] & seen]
     if not asked and not seen:
         missing = [ANY]
-    rates = {m: _rate(hits, m) for m in missing}
-    blind = [m for m, r in rates.items() if r is None or r.found < JUDGES * r.images]
-    absent = [m for m in missing if m not in blind]
+    absent = [m for m in missing if _judges(hits, m)]
+    blind = [m for m in missing if m not in absent]
 
     says = []
     if boxes:
@@ -121,12 +153,11 @@ def decide(
     if hints:
         names = _join([c.label for c in hints])
         says.append(
-            f"Mungkin {'juga ' if boxes else ''}ada {names}: klasifikasi seluruh foto "
-            "mencurigainya, tetapi AI tidak menemukan lokasinya."
+            f"Mungkin {'juga ' if boxes else ''}ada {names}, "
+            "tetapi AI tidak bisa menunjukkan lokasinya."
         )
     if ANY in absent:
-        known = f"satu pun dari {len(FINDINGS)} jenis temuan yang dikenalnya"
-        says.append(f"AI tidak menemukan {known}{where}.")
+        says.append(f"AI tidak menemukan kelainan{where or ' pada foto ini'}.")
     elif absent:
         says.append(f"AI tidak menemukan {_join([*map(_called, absent)], 'atau')}{where}.")
     if ANY in blind:
@@ -142,10 +173,10 @@ def decide(
         names = _join(q.outside)
         says.append(f"Di luar jenis temuan yang dikenal AI, jadi belum dijawab: {names}.")
 
-    answer = VlmAnswer(
-        status="ada" if boxes else "tidak_yakin" if hints or blind else "tidak_ada",
-        jawaban=" ".join(says),
-        alasan="",
-        temuan_id=[f.id for f in boxes],
+    verdict: Verdict = (
+        "found" if boxes else "possible" if hints else "cannot_judge" if blind else "not_found"
     )
-    return Decision(answer, boxes, asked, [r for r in rates.values() if r], hints)
+    notes = [_worth(hints) if hints else "", _missed(hits, missing)]
+    if verdict in ("possible", "cannot_judge"):
+        notes.append("Periksa sendiri fotonya.")
+    return Decision(verdict, says, " ".join(filter(None, notes)), boxes, asked, hints)

@@ -46,7 +46,7 @@ describe('client', () => {
     return text;
   };
 
-  const { detector } = python.analyses.agree;
+  const { detector } = python.analyses.found;
   const study: Study = {
     study_id: 'a'.repeat(64),
     kind: 'png',
@@ -77,27 +77,32 @@ describe('client', () => {
     const seen: { method?: string; url?: string; token: unknown; body: string }[] = [];
     const client = await serve(async (req, res) => {
       seen.push({ method: req.method, url: req.url, token: req.headers['x-cxr-token'], body: await bodyOf(req) });
-      const bodies: Record<string, unknown> = { '/study': study, '/detect': detector, '/analyze': python.analyses.agree };
+      const bodies: Record<string, unknown> = { '/study': study, '/detect': detector, '/analyze': python.analyses.found };
       if (req.url === '/render') res.writeHead(200, { 'content-type': 'image/png' }).end('png');
       else json(200, bodies[req.url!] ?? review)(req, res);
     });
     await client.study(file);
     await client.render(file);
     await client.detect(file, study);
-    await client.analyze(file, 'Apakah ada efusi?', study);
+    await client.analyze(file, 'Apakah ada efusi?', [], study);
+    const box = { number: 2, label: 'ILD' as const, box_xyxy_px: [1, 2, 30, 40] as [number, number, number, number] };
+    await client.analyze(file, 'Apa ini?', [box], study);
     expect(await client.saveReview(study, input)).toEqual(review);
     expect(seen.map((r) => `${r.method} ${r.url}`)).toEqual([
       'POST /study',
       'POST /render',
       'POST /detect',
       'POST /analyze',
+      'POST /analyze',
       `PUT /reviews/${study.study_id}`,
     ]);
     expect(seen.every((r) => r.token === 'secret')).toBe(true);
-    expect(seen.slice(0, 4).every((r) => r.body.includes('name="image"; filename="image"'))).toBe(true);
+    expect(seen.slice(0, 5).every((r) => r.body.includes('name="image"; filename="image"'))).toBe(true);
     expect(seen.some((r) => r.body.includes('Nama Pasien'))).toBe(false);
     expect(seen[3]!.body).toContain('Apakah ada efusi?');
-    expect(JSON.parse(seen[4]!.body)).toEqual(input);
+    expect(seen[3]!.body).not.toContain('name="about"');
+    expect(seen[4]!.body).toContain(JSON.stringify([box]));
+    expect(JSON.parse(seen[5]!.body)).toEqual(input);
   });
 
   it.each([

@@ -106,21 +106,40 @@ classifier both exist: it looks for the boxes first if `/detect` was not called.
 
 ## POST /analyze
 
-`image` and `question` (1 to 500 characters) -> `{"detector": DetectorOutput, "checked": CheckedAnswer}`. 503 `no_model` until
-both models exist. Numbers are not rounded: the app recomputes `side` and `zone` from the box.
+`image`, `question` (1 to 500 characters) and, if the question points to boxes, `about` ->
+`{"detector": DetectorOutput, "checked": CheckedAnswer}`. 503 `no_model` until both models exist. Numbers are not rounded: the app
+recomputes `side` and `zone` from the box.
 
-- **Questions about the 14 findings, also in one region: `checked.decided_by` is `boxes` and `checked.answer` is filled.** Its
-  `status` and `jawaban` come from the boxes (`cxr/decision.py`) and only `alasan` from MedGemma. No box means `tidak_ada`, or
-  `tidak_yakin` with `cannot_judge` for findings that the box model shows on fewer than 1 in 5 of the pictures that have them.
-- **Without a box, but `possible` in `/classify`:** `tidak_yakin` with the reason `possible`, which the app shows as "Mungkin ada".
-  `checked.hints` holds what the classifier said, also when the question has boxes of other findings. `alasan` stays empty.
-- `checked.hit_rates` says what a missing box is worth: `{"label": "Pulmonary fibrosis", "region": null, "found": 288, "images": 826}`.
-  `label` is `null` for a question about any finding, and `region` then names the region, if there was one (`"parenkim paru"`, `"paru"`,
-  `"pleura"`, `"mediastinum"`). Empty when everything asked about was found.
-- **Every other question: `decided_by` is `model`, `checked.answer` is `null` and `checked.free` holds up to three sentences by
-  MedGemma.** `boxes` is empty. Flag reasons: `unsupported` (names a finding without a box), `denies_box`, `advice` (urgency or
-  treatment), `not_checked` (a claim about the patient that nothing here can check). Without a flag it can still be wrong.
-- Neither `answer` nor `free`: MedGemma gave nothing usable twice, `checked.state` is `"error"`.
+`about` is a JSON list of up to 10 boxes as they are on the screen, so also those the doctor drew or changed:
+`[{"number": 3, "label": "Nodule/Mass", "box_xyxy_px": [1360, 580, 1520, 740]}]`. A box outside the picture, a number used twice or
+an unknown label is 422 `invalid`.
+
+`checked` is **one finished answer**. The app shows it as it is and adds nothing about where it came from:
+
+```json
+{
+  "verdict": "found",
+  "text": "Tampak Pleural effusion (sisi kanan, zona bawah). Sudut kanan bawah tumpul.",
+  "note": "",
+  "warn": false,
+  "boxes": [{"id": "F1", "...": "..."}],
+  "disclaimer": "..."
+}
+```
+
+| `verdict` | Meaning | `warn` |
+|---|---|---|
+| `found` | There is a box for it | no |
+| `possible` | No box, but `/classify` suspects it | yes |
+| `not_found` | Neither | no |
+| `cannot_judge` | Neither, for a finding that the box model shows on fewer than 1 in 5 of the pictures that have it | yes |
+| `general` | A question that is not about the 14 findings, or one about boxes (`about`). `text` then begins with what each box is | when it asks for urgency or treatment, or claims something nobody checked |
+| `null` | MedGemma gave nothing usable twice. `text` is empty | no |
+
+- `note`: what such an answer was worth when tested, or why the reader has to look. Shown behind `text`, softer.
+- `boxes`: what the answer rests on. With `about` these are the boxes sent, with `id` = `F` + `number`.
+- Sentences by MedGemma that do not fit the verdict or the boxes are left out before anything is sent (`cxr/checker.py`), so the text
+  never argues with its own heading.
 
 ## Reviews: the doctor's version
 

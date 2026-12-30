@@ -33,6 +33,7 @@
     check: 'M3.5 10.5l4 4 9-9.5',
     doctor: 'M10 3a3 3 0 100 6 3 3 0 000-6zM4 17c0-3.5 2.5-5.5 6-5.5s6 2 6 5.5',
     pencil: 'M4 16l.8-3.5L13.5 3.8l2.7 2.7-8.7 8.7z',
+    ask: 'M3 4h14v10H9l-4 3.5V14H3z',
     ai: 'M5 5h10v10H5zM8 2.5V5M12 2.5V5M8 15v2.5M12 15v2.5M2.5 8H5M2.5 12H5M15 8h2.5M15 12h2.5',
   } as const;
   export type IconName = keyof typeof PATHS;

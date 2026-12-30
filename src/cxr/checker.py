@@ -1,213 +1,103 @@
-"""Contract C: does what MedGemma says agree with the boxes? Plain code, no model.
+"""Contract C: the one answer the app shows. Plain code, no model.
 
-``respond`` is what the app uses. For questions about findings the boxes decide (``cxr.decision``)
-and MedGemma only gives the reason, which is flagged when it says something else than the boxes.
-Other questions MedGemma answers freely, in its own sentences (``free``). The app always says so.
-Such an answer is flagged when it names a finding without a box or denies one with a box, and when
-the question asks for a claim about the patient, for treatment or for urgency (``cxr.question``).
+Three models work on a picture, and nobody should have to know. The boxes and the classifier decide
+the verdict (``cxr.decision``). MedGemma adds sentences to it, and only those that fit are kept: a
+sentence is dropped when it repeats the verdict, contradicts a box, or names or denies something
+that the boxes cannot confirm. So the text never says something else than its heading.
 
-``check`` is for answers where MedGemma decides, which only ``cxr.vlm.evaluate`` still measures.
-These cases go beyond the table in the handoff
-(see docs/decisions.md):
-
-* The answer is ``ada`` without a usable citation although the detector DID find the class.
-  "lokasi tidak ditemukan detektor" would be false there, so the flag is "perlu ditinjau".
-* The answer or its reason names one side and every cited box is on the other side, or
-  "atas" when every cited box is "bawah" and the reverse: "perlu ditinjau".
-* The answer or its reason names a finding that no cited box shows: "perlu ditinjau".
-* The status and the answer's own words say the opposite of each other: "perlu ditinjau". This comes
-  first, because then it is not known what the model means.
+Questions that are not about findings MedGemma answers freely (verdict ``general``), and the same
+rule applies to every sentence about this picture. A question can also point to boxes on the screen:
+then the text begins with what these boxes are (``cxr.pointing``).
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from cxr.contracts import (
     Classification,
-    ClassScore,
     DetectorOutput,
     Finding,
     VlmAnswer,
     parse_free_answer,
     parse_vlm_answer,
 )
-from cxr.decision import Decision, HitRate, Hits, decide
-from cxr.labels import mentioned_findings
-from cxr.question import Question, read
+from cxr.decision import Decision, Hits, Verdict, decide, rules_out
+from cxr.labels import mentioned_findings, starts_with_finding, without_findings
+from cxr.pointing import asks_if_right, describe
+from cxr.question import ILLNESS, Question, read
 
 DISCLAIMER = "Prototipe riset. Bukan untuk diagnosis. Hasil harus ditinjau dokter."
-FLAG_NOT_LOCATED = "lokasi tidak ditemukan detektor"
-FLAG_REVIEW = "perlu ditinjau"
 
-Reason = Literal[
-    "contradicts_itself",
-    "not_located",
-    "not_cited",
-    "detector_disagrees",
-    "finding_mismatch",
-    "side_mismatch",
-    "zone_mismatch",
-    "model_unsure",
-    "explanation_disagrees",
-    "possible",
-    "cannot_judge",
-    "not_checked",
-    "unsupported",
-    "denies_box",
-    "advice",
-]
+GENERAL = "Ini jawaban umum dari AI dan bisa salah."
+ABOUT_BOX = "Penjelasan AI bisa salah."
+NOT_CHECKED = "AI belum diuji untuk pertanyaan seperti ini, jadi periksa sendiri fotonya."
+UNCONFIRMED = "AI tidak bisa memastikan apakah kotaknya benar, jadi periksa sendiri fotonya."
+ADVICE = "Kegawatan, pengobatan, dan pemeriksaan lanjutan adalah keputusan dokter."
 
 
 class CheckedAnswer(BaseModel):
-    """Contract C."""
+    """Contract C. ``text`` and ``note`` are shown as one paragraph."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    state: Literal["ok", "error"]
-    answer: VlmAnswer | None
-    free: str | None = None  # instead of ``answer``: MedGemma's own sentences
-    boxes: list[Finding]
-    flag: str | None
-    flag_reason: Reason | None
-    dropped_ids: list[str]
-    decided_by: Literal["boxes", "model"] = "model"
-    hit_rates: list[HitRate] = []
-    hints: list[ClassScore] = []  # suspected by the classifier, without a box
+    verdict: Verdict | Literal["general"] | None  # None: no usable answer
+    text: str
+    note: str  # what the answer is worth
+    warn: bool  # the reader has to look for themselves
+    boxes: list[Finding]  # what the answer rests on
     disclaimer: str = DISCLAIMER
 
 
-_CLAUSE = re.compile(r"[.;,]|\b(?:tetapi|tapi|namun|but)\b", re.IGNORECASE)
-_YES = re.compile(r"\s*(?:ya|ada|yes)\b", re.IGNORECASE)
-_NEGATION = re.compile(r"\b(?:tidak|tanpa|bukan|no|not|without)\b", re.IGNORECASE)
-_ALL_CLEAR = re.compile(
-    r"\b(?:tidak|tanpa)\s+(?:(?:ada|tampak|terlihat|terdapat|ditemukan)\s+)?(?:kelainan|abnormal)"
-    r"|(?<!tidak )\bnormal\b",
+_CLAUSE = re.compile(r"[.;]|\b(?:tetapi|tapi|namun|but)\b", re.IGNORECASE)
+NEGATION = re.compile(r"\b(?:tidak|tanpa|bukan|no|not|without)\b", re.IGNORECASE)
+# After a comma these begin something new. Without them a list goes on: "tidak ada efusi, nodul,
+# atau konsolidasi yang terlihat" denies all three.
+_NEW = re.compile(
+    r"(?<!yang )\b(?:tampak|terlihat|terdapat|ada|ditemukan|menunjukkan|kanan|kiri|atas|bawah"
+    r"|zona|lobus|is|are|shows?|seen|there|right|left|upper|lower)\b",
     re.IGNORECASE,
 )
 
 
-def _claimed_findings(text: str) -> set[str]:
-    """Findings a text says are there. Clauses with a negation are left out."""
-    return {
-        label
-        for clause in _CLAUSE.split(text)
-        if not _NEGATION.search(clause)
-        for label in mentioned_findings(clause)
-    }
+_OR = re.compile(r"\s*(?:atau|maupun|or|nor)\b", re.IGNORECASE)
 
 
-def _denied_findings(text: str) -> set[str]:
-    return {
-        label
-        for clause in _CLAUSE.split(text)
-        if _NEGATION.search(clause)
-        for label in mentioned_findings(clause)
-    }
+def _by_negation(text: str) -> tuple[set[str], set[str]]:
+    """Findings a text says are there, and findings it says are not."""
+    claimed: set[str] = set()
+    denied: set[str] = set()
+    for clause in _CLAUSE.split(text):
+        negated = False
+        for part in clause.split(","):
+            goes_on = _OR.match(part) or not _NEW.search(part)
+            negated = bool(NEGATION.search(part)) or (negated and goes_on)
+            (denied if negated else claimed).update(mentioned_findings(part))
+    return claimed, denied
 
 
-def _contradicts_itself(answer: VlmAnswer, asked: set[str]) -> bool:
-    """``ada`` with a text that only denies, or ``tidak_ada`` with a text that affirms."""
-    first = next((c for c in _CLAUSE.split(answer.jawaban) if c.strip()), "")
-    denied = _NEGATION.search(first) is not None
-    claimed = _claimed_findings(answer.jawaban)
-    if answer.status == "ada":
-        return denied and not claimed
-    if answer.status == "tidak_ada":
-        # "Tidak, tetapi tampak kardiomegali" is no contradiction when effusion was asked for.
-        return not denied and bool(_YES.match(first) or (claimed & asked if asked else claimed))
-    return False
+def claimed_findings(text: str) -> set[str]:
+    return _by_negation(text)[0]
+
+
+def denied_findings(text: str) -> set[str]:
+    return _by_negation(text)[1]
 
 
 def _named(words: tuple[str, str], text: str) -> set[str]:
     return {w for w in words if re.search(rf"\b{w}\b", text, re.IGNORECASE)}
 
 
-def _contradicted(words: tuple[str, str], texts: tuple[str, ...], actual: set[str]) -> bool:
-    """One text names exactly one of the two words and every box says the other.
+def contradicted(words: tuple[str, str], text: str, actual: set[str]) -> bool:
+    """The text names exactly one of the two words and every box says the other.
 
     "tengah" borders on both, so it contradicts neither.
     """
-    return any(
-        len(named := _named(words, text)) == 1 and not actual & (named | {"tengah"})
-        for text in texts
-    )
-
-
-def _mismatch(answer: VlmAnswer, cited: list[Finding]) -> Reason | None:
-    """Does what the text says fit the boxes it cites? The most serious problem first."""
-    texts = (answer.jawaban, answer.alasan)
-    claimed = set().union(*map(_claimed_findings, texts))
-    if claimed - {f.label for f in cited}:
-        return "finding_mismatch"
-    if _contradicted(("kanan", "kiri"), texts, {f.side for f in cited}):
-        return "side_mismatch"
-    if _contradicted(("atas", "bawah"), texts, {f.zone for f in cited}):
-        return "zone_mismatch"
-    return None
-
-
-def check(answer: VlmAnswer, detector: DetectorOutput, question: str) -> CheckedAnswer:
-    """``detector`` must already be cut at the operating threshold."""
-    asked = mentioned_findings(question)
-    by_id = {f.id: f for f in detector.findings}
-    relevant = [f for f in detector.findings if not asked or f.label in asked]
-
-    cited_ids = list(dict.fromkeys(answer.temuan_id))
-    cited = [by_id[i] for i in cited_ids if i in by_id and (not asked or by_id[i].label in asked)]
-    kept = {f.id for f in cited}
-    dropped = [i for i in cited_ids if i not in kept]
-
-    boxes: list[Finding] = []
-    flag: str | None = None
-    reason: Reason | None = None
-
-    if answer.status == "ada":
-        if cited:
-            boxes = cited
-            reason = _mismatch(answer, cited)
-            flag = FLAG_REVIEW if reason else None
-        elif relevant:
-            flag, reason = FLAG_REVIEW, "not_cited"
-        else:
-            flag, reason = FLAG_NOT_LOCATED, "not_located"
-    elif answer.status == "tidak_ada":
-        dropped = cited_ids  # a "no" has nothing to point at
-        if relevant:
-            boxes, flag, reason = relevant, FLAG_REVIEW, "detector_disagrees"
-    else:
-        dropped = cited_ids
-        flag, reason = FLAG_REVIEW, "model_unsure"
-    if _contradicts_itself(answer, asked):
-        flag, reason = FLAG_REVIEW, "contradicts_itself"
-
-    return CheckedAnswer(
-        state="ok",
-        answer=answer.model_copy(update={"temuan_id": [f.id for f in cited]})
-        if answer.status == "ada"
-        else answer.model_copy(update={"temuan_id": []}),
-        boxes=boxes,
-        flag=flag,
-        flag_reason=reason,
-        dropped_ids=dropped,
-    )
-
-
-def answer_and_check(
-    generate: Callable[[int], str], detector: DetectorOutput, question: str, max_tries: int = 2
-) -> CheckedAnswer:
-    """Call ``generate(attempt)`` and retry once on invalid JSON. Never guesses an answer."""
-    for attempt in range(max_tries):
-        parsed = parse_vlm_answer(generate(attempt))
-        if parsed is not None:
-            return check(parsed, detector, question)
-    return CheckedAnswer(
-        state="error", answer=None, boxes=[], flag=None, flag_reason=None, dropped_ids=[]
-    )
+    return len(named := _named(words, text)) == 1 and not actual & (named | {"tengah"})
 
 
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
@@ -215,83 +105,159 @@ _THIS_PICTURE = re.compile(
     r"\b(?:foto|gambar|citra|rontgen|dada|pasien)\s+ini\b|\bthis\s+(?:\w+\s+)?(?:image|patient|x-ray)\b",
     re.IGNORECASE,
 )
+_THIS_BOX = re.compile(r"\b(?:area|daerah|kotak|lokasi|tampak|terlihat|here)\b", re.IGNORECASE)
+# The verdict says this already, together with what it is worth.
+_NOTHING = re.compile(
+    r"\b(?:tidak|tanpa)\b.{0,60}\b(?:kelainan|abnormal\w*|temuan|tanda|tanda-tanda|patologi\w*)\b"
+    r"|(?<!tidak )(?<!dari )(?<!dari ukuran )(?<!dari batas )\bnormal\b"
+    r"|\b(?:bersih|jernih|sehat|wajar)\b|\bno\b.{0,60}\b(?:abnormal|finding)"
+    r"|\b(?:clear|healthy|unremarkable)\b",
+    re.IGNORECASE,
+)
+# Said without a name, but not of a picture on which nothing was found.
+_SIGN = re.compile(
+    r"abnormal|kelainan|bayangan|selubung|opa[ck]|membesar|pembesaran|melebar|pelebaran|tumpul"
+    r"|cairan|menebal|penebalan|kabur|peningkatan|gelap|lesi|opaci|enlarged|blunt|fluid|shadow",
+    re.IGNORECASE,
+)
+_ILLNESS = re.compile(rf"\b(?:{ILLNESS})\b", re.IGNORECASE)
 # "Umur tidak dapat ditentukan dari foto ini" claims nothing about the patient.
 _DECLINES = re.compile(
     r"\btidak\s+(?:dapat|bisa|mungkin)\s+(?:di)?(?:me\w+|ketahui|tentukan|lihat|nilai|pastikan)\b"
     r"|\b(?:cannot|can't|not possible to|unable to)\b",
     re.IGNORECASE,
 )
+# Says two opposite things of one place: "area putih yang lebih gelap".
+_BLACK_WHITE = re.compile(
+    r"\bputih\s+(?:yang|atau)\s+(?:lebih\s+)?(?:gelap|hitam)\b"
+    r"|\b(?:gelap|hitam)\s+(?:yang|atau)\s+(?:lebih\s+)?putih\b",
+    re.IGNORECASE,
+)
+# The reader does not need to know what the app is made of.
+_INNER_WORDS = re.compile(r"\bdete[kc]tor\b", re.IGNORECASE)
+# Without them nothing is left of "Temuan ini menunjukkan nodul pada sisi kiri, zona atas".
+_PLACE_WORDS = re.compile(
+    r"\b(?:temuan|ini|itu|tersebut|adalah|merupakan|yaitu|ada|terdapat|terletak|berada|tampak"
+    r"|terlihat|ditemukan|menunjukkan|adanya|atau|pada|di|dan|yang|dengan|sisi|zona|bagian|area|daerah|kotak|foto|rontgen|dada|frontal|pasien"
+    r"|kanan|kiri|tengah|garis|atas|bawah|jelas|the|this|is|a|an|in|on|of|finding|side|zone|right"
+    r"|left|middle|upper|lower|shows?|seen)\b|[\W\d_]+",
+    re.IGNORECASE,
+)
+_PLACE = re.compile(r"\b(?:sisi|zona|side|zone)\b", re.IGNORECASE)
 _URGENT = re.compile(r"\b(?:gawat|darurat|segera|mengancam|emergency|urgent\w*)\b", re.IGNORECASE)
 
 
-def _free_problem(text: str, detector: DetectorOutput, question: Question) -> Reason | None:
-    """Does a free answer fit the boxes? In an answer about medicine in general, only what it says
-    about this picture counts: "efusi dapat disebabkan oleh pneumonia" claims nothing."""
-    parts = _SENTENCE.split(text)
-    if question.general_knowledge:
-        parts = [p for p in parts if _THIS_PICTURE.search(p)]
-    claimed = set().union(*map(_claimed_findings, parts))
-    denied = set().union(*map(_denied_findings, parts))
+def _fits(sentence: str, detector: DetectorOutput, hits: Hits) -> bool:
+    """Does a sentence about this picture agree with its boxes?"""
+    claimed, denied = claimed_findings(sentence), denied_findings(sentence)
     there = {f.label for f in detector.findings}
-    if (denied & there) - claimed:
-        return "denies_box"
-    if claimed - there:
-        return "unsupported"
-    if _URGENT.search(text):
-        return "advice"
-    declined = question.doubt == "not_checked" and _DECLINES.search(parts[0] if parts else "")
-    return None if declined else question.doubt
-
-
-def _free(
-    generate: Callable[[int], str], detector: DetectorOutput, question: str, max_tries: int
-) -> CheckedAnswer:
-    said = next(filter(None, (parse_free_answer(generate(n)) for n in range(max_tries))), None)
-    problem = _free_problem(said, detector, read(question)) if said else None
-    return CheckedAnswer(
-        state="ok" if said else "error",
-        answer=None,
-        free=said,
-        boxes=[],
-        flag=FLAG_REVIEW if problem else None,
-        flag_reason=problem,
-        dropped_ids=[],
+    if claimed - there or not all(rules_out(label, detector, hits) for label in denied):
+        return False
+    of_these = [f for f in detector.findings if f.label in claimed]
+    return not (
+        of_these
+        and (
+            contradicted(("kanan", "kiri"), sentence, {f.side for f in of_these})
+            or contradicted(("atas", "bawah"), sentence, {f.zone for f in of_these})
+        )
     )
 
 
-def _reason_problem(decision: Decision, reason: str, detector: DetectorOutput) -> Reason | None:
-    """Does MedGemma's reason fit what the boxes decided? The most serious problem first."""
-    claimed, there = _claimed_findings(reason), {f.label for f in decision.boxes}
-    if decision.answer.status == "ada":
-        clear = decision.asked and _ALL_CLEAR.search(reason)
-        if (_denied_findings(reason) & there) - claimed or (clear and not claimed & there):
-            return "explanation_disagrees"
-    elif claimed & decision.asked or (claimed and not decision.asked):
-        return "explanation_disagrees"
-    if claimed - {f.label for f in detector.findings}:
-        return "finding_mismatch"
-    if there and _contradicted(("kanan", "kiri"), (reason,), {f.side for f in decision.boxes}):
-        return "side_mismatch"
-    if there and _contradicted(("atas", "bawah"), (reason,), {f.zone for f in decision.boxes}):
-        return "zone_mismatch"
-    return None
+def _explains(sentence: str, decision: Decision, detector: DetectorOutput, hits: Hits) -> bool:
+    """Can MedGemma's sentence stand next to the verdict?"""
+    if _NOTHING.search(sentence) or _ILLNESS.search(sentence):
+        return False
+    if not _fits(sentence, detector, hits):
+        return False
+    if decision.verdict == "not_found":
+        return not (_SIGN.search(sentence) and not NEGATION.search(sentence))
+    if claimed_findings(sentence):
+        return True
+    return not (
+        contradicted(("kanan", "kiri"), sentence, {f.side for f in decision.boxes})
+        or contradicted(("atas", "bawah"), sentence, {f.zone for f in decision.boxes})
+    )
 
 
-def _decided(decision: Decision, reason: str, detector: DetectorOutput) -> CheckedAnswer:
-    if decision.answer.status == "tidak_yakin":
-        problem: Reason | None = "possible" if decision.hints else "cannot_judge"
+def _drifts(sentence: str, subject: set[str], others: set[str]) -> bool:
+    """Only about the other boxes, or only what the first line says already: name and place.
+
+    "Cardiomegaly adalah pembesaran jantung" names it twice and explains the word.
+    """
+    named, (rest, times) = mentioned_findings(sentence), without_findings(sentence)
+    if named & others and not named & subject:
+        return True
+    known = _PLACE.search(sentence) or any(n.lower() in sentence.lower() for n in subject)
+    explains = times > 1 and starts_with_finding(sentence)
+    return bool(known) and not explains and not _PLACE_WORDS.sub("", rest)
+
+
+def _suits_box(sentence: str, about: Sequence[Finding]) -> bool:
+    """Not "tidak tampak kelainan di sini", and not another place than that of the boxes."""
+    return not (
+        _NOTHING.search(sentence)
+        or contradicted(("kanan", "kiri"), sentence, {f.side for f in about})
+        or contradicted(("atas", "bawah"), sentence, {f.zone for f in about})
+    )
+
+
+def _general(
+    generate: Callable[[int], str],
+    detector: DetectorOutput,
+    question: Question,
+    hits: Hits,
+    max_tries: int,
+    about: Sequence[Finding] = (),
+) -> CheckedAnswer:
+    """In an answer about medicine in general only what it says about this picture is compared:
+    "efusi dapat disebabkan oleh pneumonia" claims nothing."""
+    # What the doctor drew counts like what the AI found.
+    drawn = [
+        f.model_copy(update={"id": f"F{n}"})
+        for n, f in enumerate([*detector.findings, *about], start=1)
+    ]
+    known = detector.model_copy(update={"findings": drawn})
+    subject = {f.label for f in about} | question.labels
+    others = {f.label for f in detector.findings} - subject
+    said: list[str] = []
+    for attempt in range(max_tries):
+        for sentence in _SENTENCE.split(parse_free_answer(generate(attempt)) or ""):
+            of_books = question.general_knowledge and not (
+                _THIS_PICTURE.search(sentence) or (about and _THIS_BOX.search(sentence))
+            )
+            suits = _fits(sentence, known, hits) and (not about or _suits_box(sentence, about))
+            # A colon at the end: the list that followed is not shown.
+            if sentence.endswith(":") or _BLACK_WHITE.search(sentence):
+                continue
+            if about and _drifts(sentence, subject, others):
+                continue
+            if sentence and (of_books or suits):
+                said.append(sentence)
+        if said:
+            break
+    text = _INNER_WORDS.sub("AI", " ".join(dict.fromkeys(said)))
+    if question.doubt == "advice" or _URGENT.search(text):
+        note, warn = ADVICE, True
+    elif said and question.doubt == "not_checked" and not _DECLINES.search(said[0]):
+        note, warn = NOT_CHECKED, True
     else:
-        problem = _reason_problem(decision, reason, detector)
+        note, warn = (ABOUT_BOX if about else GENERAL) if said else "", False
+    if about:
+        first, worth = describe(about, detector, question.labels, hits)
+        text, note = " ".join([*first, *filter(None, [text])]), f"{worth} {note}".strip()
+    elif not said:
+        return CheckedAnswer(verdict=None, text="", note="", warn=False, boxes=[])
+    return CheckedAnswer(verdict="general", text=text, note=note, warn=warn, boxes=list(about))
+
+
+def _decided(decision: Decision, more: list[str]) -> CheckedAnswer:
+    first, *rest = decision.says
     return CheckedAnswer(
-        state="ok",
-        answer=decision.answer.model_copy(update={"alasan": reason}),
+        verdict=decision.verdict,
+        text=" ".join([first, *more, *rest]),
+        note=decision.note,
+        warn=decision.verdict in ("possible", "cannot_judge"),
         boxes=decision.boxes,
-        flag=FLAG_REVIEW if problem else None,
-        flag_reason=problem,
-        dropped_ids=[],
-        decided_by="boxes",
-        hit_rates=decision.hit_rates,
-        hints=decision.hints,
     )
 
 
@@ -302,22 +268,32 @@ def respond(
     hits: Hits,
     classes: Classification | None = None,
     max_tries: int = 2,
+    about: Sequence[Finding] = (),
 ) -> CheckedAnswer:
     """``generate(attempt, decided)`` is MedGemma. With ``decided`` it only adds the reason, with
-    ``None`` it answers freely.
+    ``None`` it answers freely. ``about``: the boxes that the question points to.
 
-    Without a valid reason the answer of the boxes still stands. When the boxes cannot judge,
+    Without a valid reason the verdict still stands. When there is neither a box nor a "no",
     MedGemma is not asked: its reason would sound like an answer. Nor does it hear about what only
     the classifier suspects, because it should describe what is in the boxes.
     """
-    decision = decide(question, detector, hits, classes)
+    decision = None if about else decide(question, detector, hits, classes)
     if decision is None:
-        return _free(lambda n: generate(n, None), detector, question, max_tries)
-    if decision.answer.status == "tidak_yakin":
-        return _decided(decision, "", detector)
-    boxes_only = decide(question, detector, hits).answer
+        asked = read(question)
+        if about and asked.doubt != "advice" and asks_if_right(question):
+            says, worth = describe(about, detector, asked.labels, hits)
+            note = f"{worth} {UNCONFIRMED}".strip()
+            return CheckedAnswer(
+                verdict="general", text=" ".join(says), note=note, warn=True, boxes=list(about)
+            )
+        return _general(lambda n: generate(n, None), detector, asked, hits, max_tries, about)
+    if decision.verdict in ("possible", "cannot_judge"):
+        return _decided(decision, [])
+    told = decide(question, detector, hits).answer
     for attempt in range(max_tries):
-        parsed = parse_vlm_answer(generate(attempt, boxes_only))
+        parsed = parse_vlm_answer(generate(attempt, told))
         if parsed is not None:
-            return _decided(decision, parsed.alasan.strip(), detector)
-    return _decided(decision, "", detector)
+            reason = _SENTENCE.split(parsed.alasan.strip())
+            fitting = [s for s in reason if s and _explains(s, decision, detector, hits)]
+            return _decided(decision, list(dict.fromkeys(fitting)))
+    return _decided(decision, [])

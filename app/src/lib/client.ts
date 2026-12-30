@@ -12,6 +12,7 @@ import {
   type Priorities,
   type PrioritiesInput,
   type Review,
+  type Pointed,
   type ReviewInput,
   type Study,
 } from './contracts';
@@ -24,7 +25,8 @@ export interface CxrClient {
   detect(file: Blob, study: Study, signal?: AbortSignal): Promise<DetectorOutput>;
   /** The second opinion on the whole picture. */
   classify(file: Blob, signal?: AbortSignal): Promise<Classification>;
-  analyze(file: Blob, question: string, study: Study, signal?: AbortSignal): Promise<Analysis>;
+  /** `about`: the boxes that the question points to. */
+  analyze(file: Blob, question: string, about: Pointed[], study: Study, signal?: AbortSignal): Promise<Analysis>;
   saveReview(study: Study, input: ReviewInput, signal?: AbortSignal): Promise<Review>;
 }
 
@@ -51,7 +53,7 @@ const MESSAGES: Record<ErrorKind, string> = {
   not_an_image: 'Berkas ini bukan DICOM, PNG, atau JPEG yang dapat dibaca. Pilih berkas lain.',
   unsupported_image: 'DICOM ini tidak berisi satu foto hitam-putih. Pilih berkas lain.',
   invalid: 'Layanan menolak permintaan ini.',
-  no_model: 'Model ini belum tersedia.',
+  no_model: 'Fitur ini belum tersedia di komputer ini.',
   no_room: 'Memori kartu grafis tidak cukup untuk menjawab. Tutup aplikasi lain yang memakainya, lalu coba lagi.',
 };
 

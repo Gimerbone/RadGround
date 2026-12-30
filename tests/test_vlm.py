@@ -152,10 +152,13 @@ def test_a_trained_version_replaces_it_and_back(tiny, tmp_path):
         releases.publish(folder, {**plain, "trained": True})
     # Without a decision of the boxes the model answers in its own words, here nonsense.
     got = post(c, "/analyze", dicom(), question="Berapa umur pasien?").json()["checked"]
-    assert got["answer"] is None and got["decided_by"] == "model"
+    assert got["verdict"] in ("general", None) and got["boxes"] == []
     # What the boxes decided stands without a reason. Nonsense is never one.
     got = post(c, "/analyze", dicom(), question="Apakah ada kardiomegali?").json()["checked"]
-    assert (got["answer"]["status"], got["answer"]["alasan"]) == ("ada", "")
+    assert (got["verdict"], got["text"]) == (
+        "found",
+        "Tampak Cardiomegaly (garis tengah, zona tengah).",
+    )
 
 
 def study():
@@ -190,7 +193,7 @@ def test_the_boxes_only_leave_the_card_when_the_answer_needs_the_room(tmp_path):
     for others, left in (([], []), ([1], [1]), ([1], [1])):
         full[:] = others
         r = post(c, "/analyze", dicom(), question="Normal?")
-        assert r.status_code == 200 and r.json()["checked"]["answer"]["status"] == "ada"
+        assert r.status_code == 200 and r.json()["checked"]["verdict"] == "found"
         assert asked_to_leave == left
 
 
@@ -201,7 +204,6 @@ def test_every_answer_in_training_begins_like_this():
 
 
 def test_scores_of_yes_no_answers():
-    from cxr.checker import CheckedAnswer
     from cxr.data.vqa_build import VqaRow
     from cxr.vlm.evaluate import draw, score
 
@@ -210,12 +212,8 @@ def test_scores_of_yes_no_answers():
         target = VlmAnswer(status=status, jawaban="x", alasan="", temuan_id=[])
         return VqaRow(f"{n}", f"image{n}", "id", "Is_there", "ILD", "?", target, stratum)
 
-    def said(status, flag=None):
-        answer = status and VlmAnswer(status=status, jawaban="x", alasan="", temuan_id=[])
-        state = "ok" if status else "error"
-        return CheckedAnswer(
-            state=state, answer=answer, boxes=[], flag=flag, flag_reason=None, dropped_ids=[]
-        )
+    def said(status, why=None):
+        return status, why
 
     kinds = ["present"] * 40 + ["absent_abnormal"] * 20 + ["normal"] * 20
     rows = [row(n, s) for n, s in enumerate(kinds)]

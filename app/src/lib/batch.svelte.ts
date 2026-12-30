@@ -171,7 +171,7 @@ export class Batch {
   }
 
   recordClasses(number: number, classes: Classification): void {
-    this.#update(number, { hints: possibleOf(classes) });
+    this.#update(number, { hints: possibleOf(classes).map((f) => f.label) });
   }
 
   recordFailure(number: number, fault: Fault): void {

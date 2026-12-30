@@ -6,7 +6,7 @@ import { sourceOf } from '../src/lib/files';
 import { PriorityBook } from '../src/lib/priorities.svelte';
 import python from './fixtures/contracts.json';
 
-const base = python.analyses.agree.detector as DetectorOutput;
+const base = python.analyses.found.detector as DetectorOutput;
 const idOf = (name: string) => name.padEnd(64, '0').replace(/[^0-9a-f]/g, 'a');
 const studyOf = (name: string, more: Partial<Study> = {}): Study => ({
   study_id: idOf(name),

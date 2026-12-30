@@ -55,7 +55,7 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "Other lesion": ("lesi lain", "lesi lainnya"),
     "Pleural effusion": ("efusi pleura", "cairan pleura"),
     "Pleural thickening": ("penebalan pleura",),
-    "Pneumothorax": ("pneumotoraks",),
+    "Pneumothorax": ("pneumotoraks", "pneumothoraks", "pneumotorax"),
     "Pulmonary fibrosis": ("fibrosis paru", "fibrosis pulmonal"),
 }
 _PATTERNS = sorted(
@@ -74,3 +74,16 @@ def mentioned_findings(text: str) -> set[str]:
             found.add(label)
             rest = regex.sub(" ", rest)
     return found
+
+
+def starts_with_finding(text: str) -> bool:
+    return any(regex.match(text) for regex, _ in _REGEX)
+
+
+def without_findings(text: str) -> tuple[str, int]:
+    """The text without the names of findings, and how many there were."""
+    count = 0
+    for regex, _ in _REGEX:
+        text, n = regex.subn(" ", text)
+        count += n
+    return text, count

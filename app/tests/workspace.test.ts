@@ -7,7 +7,7 @@ import type { Box } from '../src/lib/geometry';
 import { Workspace } from '../src/lib/workspace.svelte';
 import python from './fixtures/contracts.json';
 
-const ai = python.analyses.agree.detector as DetectorOutput;
+const ai = python.analyses.found.detector as DetectorOutput;
 const study: Study = {
   study_id: 'a'.repeat(64),
   kind: 'png',

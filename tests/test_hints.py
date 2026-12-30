@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from cxr.checker import FLAG_REVIEW, respond
+from cxr.checker import respond
 from cxr.contracts import Classification, build_classification, build_detector_output
 from cxr.decision import ANY, decide
 from cxr.labels import FINDINGS
@@ -48,10 +48,15 @@ def test_impossible_results_are_refused(change):
 def test_a_hint_makes_a_no_into_a_maybe():
     question = "Apakah ada pneumotoraks?"
     with_hint = decide(question, EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert with_hint.answer.status == "tidak_yakin" and with_hint.answer.temuan_id == []
-    assert with_hint.answer.jawaban.startswith("Mungkin ada Pneumothorax: ")
-    assert [(h.right, h.hints) for h in with_hint.hints] == [(33, 135)]
-    assert with_hint.hit_rates == []  # how often boxes find it no longer matters
+    assert with_hint.verdict == "possible" and with_hint.answer.temuan_id == []
+    assert with_hint.says == [
+        "Mungkin ada Pneumothorax, tetapi AI tidak bisa menunjukkan lokasinya."
+    ]
+    # How often boxes find it no longer matters.
+    assert with_hint.note == (
+        "Saat diuji, dugaan seperti ini benar pada sekitar 24 dari 100 foto. "
+        "Periksa sendiri fotonya."
+    )
     # Without one everything stays as it was, also for what the boxes hardly ever find.
     assert decide(question, EMPTY, HITS, classes()) == decide(question, EMPTY, HITS)
 
@@ -60,21 +65,21 @@ def test_only_what_was_asked_for():
     d = decide("Apakah ada efusi pleura?", EMPTY, HITS, classes(Pneumothorax=0.3))
     assert d.answer.status == "tidak_ada" and d.hints == []
     d = decide("Apakah ada pneumotoraks atau atelektasis?", EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert "Mungkin ada Pneumothorax:" in d.answer.jawaban
+    assert "Mungkin ada Pneumothorax," in d.answer.jawaban
     assert "belum bisa menilai ada tidaknya Atelectasis." in d.answer.jawaban
 
 
 def test_a_box_stays_a_yes_and_the_hint_comes_on_top():
     d = decide(OPEN, DET, HITS, classes(DET, Pneumothorax=0.3))
     assert d.answer.status == "ada" and d.answer.temuan_id == ["F1"]
-    assert "Mungkin juga ada Pneumothorax: " in d.answer.jawaban
+    assert "Mungkin juga ada Pneumothorax, " in d.answer.jawaban
     d = decide("Apakah foto ini normal?", EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert d.answer.status == "tidak_yakin" and "satu pun" not in d.answer.jawaban
+    assert d.verdict == "possible" and "tidak menemukan" not in d.answer.jawaban
 
 
 def test_a_hint_knows_no_side():
     d = decide("Apakah ada pneumotoraks di kiri?", EMPTY, HITS, classes(Pneumothorax=0.3))
-    assert "tidak menemukan lokasinya" in d.answer.jawaban and "kiri" not in d.answer.jawaban
+    assert "tidak bisa menunjukkan lokasinya" in d.answer.jawaban and "kiri" not in d.answer.jawaban
     # The box is on the other side, so the classifier has nothing to add.
     d = decide("Apakah ada efusi pleura di kiri?", DET, HITS, classes(DET, Pleural_effusion=0.9))
     assert d.answer.status == "tidak_ada" and d.hints == []
@@ -89,13 +94,12 @@ def test_medgemma_does_not_hear_of_a_mere_suspicion():
         return json.dumps(why)
 
     r = respond(generate, EMPTY, "Apakah ada pneumotoraks?", HITS, classes(Pneumothorax=0.3))
-    assert heard == [] and (r.flag, r.flag_reason) == (FLAG_REVIEW, "possible")
-    assert r.boxes == [] and r.answer.alasan == "" and r.decided_by == "boxes"
-    assert [h.label for h in r.hints] == ["Pneumothorax"]
+    assert heard == [] and (r.verdict, r.warn) == ("possible", True)
+    assert r.boxes == [] and "Sudut" not in r.text and "Pneumothorax" in r.text
 
     r = respond(generate, DET, OPEN, HITS, classes(DET, Pneumothorax=0.3))
-    assert "Pneumothorax" not in heard[0].jawaban and "Pneumothorax" in r.answer.jawaban
-    assert r.answer.alasan == "Sudut tumpul." and r.flag is None and len(r.hints) == 1
+    assert "Pneumothorax" not in heard[0].jawaban and "Pneumothorax" in r.text
+    assert "Sudut tumpul." in r.text and (r.verdict, r.warn) == ("found", False)
 
 
 class Truth:

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Label } from '../lib/contracts';
   import { searchLabels } from '../lib/text';
+  import Mark from './Mark.svelte';
 
   interface Props {
     value?: Label;
@@ -62,7 +63,7 @@
           if (i === active) node.scrollIntoView({ block: 'nearest' });
         }}
       >
-        {label}{#if label === value}<span>sekarang</span>{/if}
+        <Mark {label} /> {label}{#if label === value}<span>sekarang</span>{/if}
       </li>
     {:else}
       <li class="none" role="presentation">Tidak ada jenis temuan dengan nama itu.</li>
@@ -81,9 +82,13 @@
   }
   li {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
     padding: 5px 9px;
     cursor: pointer;
+  }
+  li > span:last-child:not(:first-child) {
+    margin-left: auto;
   }
   li:hover {
     background: var(--raised);

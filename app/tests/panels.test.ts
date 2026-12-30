@@ -4,7 +4,7 @@ import AskPanel from '../src/components/AskPanel.svelte';
 import FindingsPanel from '../src/components/FindingsPanel.svelte';
 import SaveBar from '../src/components/SaveBar.svelte';
 import { checkAnalysis } from '../src/lib/client';
-import type { Classification, DetectorOutput, Study } from '../src/lib/contracts';
+import type { Classification, DetectorOutput, Pointed, Study } from '../src/lib/contracts';
 import type { Desktop } from '../src/lib/desktop';
 import { startHistory } from '../src/lib/history';
 import { addAiFindings, EMPTY } from '../src/lib/review';
@@ -14,7 +14,7 @@ import python from './fixtures/contracts.json';
 
 type Case = keyof typeof python.analyses;
 
-function workspace(name: Case = 'agree') {
+function workspace(name: Case = 'found') {
   const ai = python.analyses[name].detector as DetectorOutput;
   const study: Study = {
     study_id: 'a'.repeat(64),
@@ -36,100 +36,75 @@ function workspace(name: Case = 'agree') {
 }
 const noop = () => {};
 const findings = (ws: Workspace) =>
-  render(FindingsPanel, { props: { ws, drawing: false, onadd: noop, onaddmiddle: noop, onreveal: noop, onrestart: noop } }).body;
+  render(FindingsPanel, { props: { ws, drawing: false, onadd: noop, onaddmiddle: noop, onreveal: noop, onask: noop, onrestart: noop } }).body;
 
 function answer(name: Case) {
   const ws = workspace(name);
   ws.models = { detector: 'd', classifier: 'c', vlm: 'm' };
-  ws.answer = { question: 'Pertanyaan uji?', analysis: checkAnalysis(python.analyses[name], ws.current!.study) };
+  const { analysis, about } = { analysis: checkAnalysis(python.analyses[name], ws.current!.study), about: [] as Pointed[] };
+  if (name.startsWith('about'))
+    for (const box of analysis.checked.boxes) about.push({ number: Number(box.id.slice(1)), label: box.label, box_xyxy_px: box.box_xyxy_px });
+  ws.answer = { question: 'Pertanyaan uji?', about, analysis };
   return render(AskPanel, { props: { ws, onrestart: noop } }).body;
 }
+/** What the doctor reads, without the markup. */
+const read = (html: string) => html.replace(/<!--.*?-->|<[^>]+>/g, '').replace(/\s+/g, ' ');
 
 describe('answer', () => {
   it.each([
-    ['not_located', 'Lokasi tidak ditemukan detektor'],
-    ['not_cited', 'Perlu ditinjau'],
-    ['detector_disagrees', 'Perlu ditinjau'],
-    ['finding_mismatch', 'Perlu ditinjau'],
-    ['side_mismatch', 'Perlu ditinjau'],
-    ['zone_mismatch', 'Perlu ditinjau'],
-    ['model_unsure', 'Perlu ditinjau'],
-    ['contradicts_itself', 'Perlu ditinjau'],
-    ['explanation_disagrees', 'Perlu ditinjau'],
-    ['cannot_judge', 'Perlu ditinjau'],
-    ['possible', 'Perlu ditinjau'],
-    ['not_checked', 'Perlu ditinjau'],
-    ['unsupported', 'Perlu ditinjau'],
-    ['denies_box', 'Perlu ditinjau'],
-    ['advice', 'Perlu ditinjau'],
-  ] as const)('%s: the flag comes before the answer', (reason, title) => {
-    const html = answer(reason);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain(title);
-    expect(html.indexOf(title)).toBeLessThan(html.lastIndexOf('Pertanyaan uji?'));
-  });
-
-  it.each(['agree', 'agree_no', 'boxes_yes', 'boxes_no', 'region_yes', 'region_no', 'free'] as const)('%s has no flag', (name) => expect(answer(name)).not.toContain('role="alert"'));
-
-  it('a model that contradicts itself gets no big "Ada"', () => {
-    expect(answer('agree')).toMatch(/class="status[^>]*>Ada</);
-    expect(answer('contradicts_itself')).toMatch(/class="status[^>]*>Tidak jelas</);
-  });
-
-  it('says who decided, and a "no" of the boxes never sounds like a finding of a doctor', () => {
-    const headed = (name: Case, heading: string) => expect(answer(name)).toMatch(new RegExp(`class="status[^>]*>${heading}<`));
-    headed('boxes_yes', 'Ditemukan');
-    headed('boxes_no', 'Tidak ditemukan');
-    headed('cannot_judge', 'Tidak bisa dinilai');
-    headed('explanation_disagrees', 'Ditemukan'); // the explanation does not change what the boxes say
-    expect(answer('boxes_yes')).toContain('Ditentukan dari kotak AI');
-    expect(answer('agree')).toContain('Dijawab MedGemma, tanpa kotak AI');
-  });
-
-  it.each(['free', 'not_checked', 'unsupported', 'denies_box', 'advice'] as const)('%s: a free answer always says whose it is and that it can be wrong', (name) => {
+    ['found', 'Ditemukan', false],
+    ['nothing_added', 'Ditemukan', false],
+    ['region_found', 'Ditemukan', false],
+    ['possible_too', 'Ditemukan', false], // a suspicion next to boxes changes nothing
+    ['not_found', 'Tidak ditemukan', false],
+    ['region_not_found', 'Tidak ditemukan', false],
+    ['possible', 'Mungkin ada', true],
+    ['cannot_judge', 'Tidak bisa dinilai', true],
+    ['general', 'Jawaban AI', false],
+    ['not_checked', 'Jawaban AI', true],
+    ['advice', 'Jawaban AI', true],
+    ['about_box', 'Tentang kotak 1', false],
+    ['about_boxes', 'Tentang kotak 2 dan 4', true],
+    ['no_answer', 'Tidak ada jawaban', false],
+  ] as const)('%s: one heading, "%s"', (name, heading, warns) => {
     const html = answer(name);
-    expect(html).toMatch(/class="status[^>]*>Jawaban MedGemma</);
-    expect(html).toContain('bukan dari kotak AI. Bisa salah');
-    expect(html).not.toMatch(/Ditemukan|Tidak ada<|dirujuk jawaban/i);
+    expect(html.match(/class="status/g)).toHaveLength(1);
+    expect(read(html)).toContain(`Pertanyaan uji? ${heading} `);
+    expect(html.includes('role="alert"')).toBe(warns);
   });
 
-  it('a free answer is shown as it is, and none is an error', () => {
-    expect(answer('free')).toContain('Di tengah dada terdapat jantung.');
-    expect(answer('free_invalid')).toContain('Model tidak memberi jawaban yang sah');
+  it('is one paragraph, with what it is worth at its end', () => {
+    const { text, note } = python.analyses.not_found.checked;
+    expect(read(answer('not_found'))).toContain(`${text} ${note}`);
+    expect(note).toContain('melewatkan Pulmonary fibrosis pada sekitar 65 dari 100 foto');
+    expect(read(answer('no_answer'))).toContain('AI tidak bisa menjawab ini.');
   });
 
-  it('a question about one region names what lies outside, and what "no box" there is worth', () => {
-    expect(answer('region_yes')).toContain('Temuan lain pada foto: Pleural effusion');
-    expect(answer('region_no')).toContain('menemukan kelainan di parenkim paru pada 771 dari 1749 foto');
+  it.each(Object.keys(python.analyses) as Case[])('%s: nobody has to know which models work here', (name) => {
+    expect(read(answer(name))).not.toMatch(/medgemma|kotak ai\b(?! seperti)|penanda|klasifikasi|model/i);
   });
 
-  it('says what "no box" is worth', () => {
-    expect(answer('boxes_no')).toContain('AI penanda menemukan Pulmonary fibrosis pada 288 dari 826 foto');
-    expect(answer('cannot_judge')).toContain('AI penanda menemukan Pneumothorax pada 0 dari 47 foto');
-    expect(answer('boxes_yes')).not.toContain('Saat diuji');
+  it('says that it does not know the changes of the doctor', () => {
+    const ws = workspace();
+    ws.models = { detector: 'd', classifier: 'c', vlm: 'm' };
+    ws.answer = { question: 'Uji?', about: [], analysis: checkAnalysis(python.analyses.found, ws.current!.study) };
+    const panel = () => render(AskPanel, { props: { ws, onrestart: noop } }).body;
+    expect(panel()).not.toContain('temuan asli AI');
+    ws.remove('D3');
+    expect(panel()).toContain('temuan asli AI, belum perubahan Anda');
   });
 
-  it('a suspicion is "Mungkin ada", with what it is worth and that nobody knows where', () => {
-    const html = answer('possible');
-    expect(html).toMatch(/class="status[^>]*>Mungkin ada</);
-    expect(html).toContain('Ditentukan dari kotak dan klasifikasi AI');
-    expect(html).toContain('32% dugaan Atelectasis seperti ini benar (27 dari 85)');
-    expect(html).toContain('AI tidak tahu lokasinya');
-    expect(html).not.toContain('Penjelasan MedGemma');
-  });
-
-  it('a suspicion next to boxes does not change "Ditemukan"', () => {
-    const html = answer('possible_too');
-    expect(html).toMatch(/class="status[^>]*>Ditemukan</);
-    expect(html).toContain('Mungkin juga ada Atelectasis');
-    expect(html).not.toContain('role="alert"');
-  });
-
-  it('an invalid model answer is not an answer', () => expect(answer('invalid')).toContain('Model tidak memberi jawaban yang sah'));
-
-  it('says which findings it cites and which contradict it', () => {
-    expect(answer('agree').match(/Dirujuk jawaban/g)).toHaveLength(1);
-    expect(answer('detector_disagrees')).toContain('Bertentangan dengan jawaban');
+  it('offers every box to point to, and questions that fit', () => {
+    const ws = workspace();
+    ws.models = { detector: 'd', classifier: 'c', vlm: 'm' };
+    const panel = () => render(AskPanel, { props: { ws, onrestart: noop } }).body;
+    expect(panel().match(/aria-pressed="false"/g)).toHaveLength(3);
+    expect(panel()).toContain('aria-label="Kotak 2, Cardiomegaly"');
+    expect(panel()).toContain('Organ apa');
+    ws.point('D2');
+    expect(panel().match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(panel()).toContain('Jelaskan temuan ini.');
+    expect(panel()).not.toContain('Organ apa');
   });
 
   it('is switched off with an explanation while there is no model', () => {
@@ -180,29 +155,35 @@ describe('classification of the whole picture', () => {
   };
   const labels = (html: string) => [...html.matchAll(/class="name[^>]*>([^<]+)<\/span> <span class="bar/g)].map((m) => m[1]);
 
-  it('shows the suspicion first, then the highest scores, and what has a box', () => {
-    const html = findings(classified());
-    expect(labels(html)).toEqual(['Atelectasis', 'Pleural effusion', 'Cardiomegaly', 'Nodule/Mass', 'Lung Opacity']);
-    expect(html.match(/Mungkin ada, tanpa kotak</g)).toHaveLength(1);
-    expect(html.match(/Ada kotak AI/g)).toHaveLength(3);
-    expect(html).toContain('Tampilkan semua 14 jenis');
-    expect(html).toMatch(/Mungkin ada, tanpa kotak: <b[^>]*>Atelectasis</); // above the list too
+  it('lists the kinds without a box: the suspicion first, then the highest scores', () => {
+    const shown = labels(findings(classified()));
+    expect(shown.slice(0, 3)).toEqual(['Atelectasis', 'Lung Opacity', 'Pleural thickening']);
+    expect(shown).toHaveLength(11); // the other three have a box, and its score
   });
 
-  it('never hides a suspicion', () => {
+  it('a suspicion is said above the list, with what it is worth', () => {
+    const text = read(findings(classified()));
+    expect(text).toContain('Mungkin ada Atelectasis, tetapi AI tidak bisa menunjukkan lokasinya. Saat diuji, dugaan seperti ini benar pada sekitar 32 dari 100 foto.');
+  });
+
+  it('never says "nothing found" next to a suspicion, or before everything was looked at', () => {
     const ws = classified();
-    for (const f of ws.classes!.findings) Object.assign(f, { possible: f.score > 0.03, limit: 0.03 });
     ws.ai = { ...ws.ai!, findings: [] };
-    expect(labels(findings(ws))).toHaveLength(13);
+    ws.history = startHistory(EMPTY);
+    expect(findings(ws)).not.toContain('AI tidak menemukan');
+    for (const f of ws.classes!.findings) f.possible = false;
+    expect(findings(ws)).toContain('AI tidak menemukan kelainan. Ini tidak berarti foto normal.');
+    ws.classify = 'running';
+    expect(findings(ws)).not.toContain('AI tidak menemukan');
   });
 
   it('is left out without a classifier, and a failure can be tried again', () => {
     const ws = workspace();
     ws.classify = 'no_model';
-    expect(findings(ws)).not.toContain('Klasifikasi');
+    expect(findings(ws)).not.toContain('Peluang jenis temuan lain');
     ws.classify = 'failed';
     ws.classifyProblem = { message: 'Rusak.', detail: '', restart: false };
-    expect(findings(ws)).toContain('Klasifikasi gagal dibuat. Rusak.');
+    expect(findings(ws)).toContain('AI gagal memeriksa kemungkinan temuan lain. Rusak.');
     expect(findings(ws)).toContain('Coba lagi');
   });
 });
@@ -228,14 +209,5 @@ describe('untrained models', () => {
     expect(findings(ws)).not.toContain(UNTRAINED_TEXT.findings);
     ws.ai = { ...ws.ai!, detector: old };
     expect(findings(ws)).toContain(UNTRAINED_TEXT.findings);
-  });
-
-  it('answers', () => {
-    const ws = workspace();
-    const panel = () => render(AskPanel, { props: { ws, onrestart: noop } }).body;
-    ws.models = { detector: old, classifier: null, vlm: 'medgemma-1.5-4b-untrained-20261229' };
-    expect(panel()).toContain(UNTRAINED_TEXT.ask);
-    ws.models = { detector: old, classifier: null, vlm: 'ft-r2-20270105' };
-    expect(panel()).not.toContain(UNTRAINED_TEXT.ask);
   });
 });

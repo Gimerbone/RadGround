@@ -1,12 +1,13 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { QUESTION_LIMIT } from '../lib/contracts';
-  import { DEMO_QUESTIONS } from '../lib/demo';
-  import { decidedText, EXAMPLE_QUESTIONS, flagOf, headingOf, hintRateText, hitRateText, isUntrained, placeText, ROLE_TEXT, roleOf, scoreText, WAIT_TEXT } from '../lib/text';
+  import { DEMO_POINTED, DEMO_QUESTIONS } from '../lib/demo';
+  import { numberOf } from '../lib/review';
+  import { EXAMPLE_QUESTIONS, headingOf, NO_ANSWER_TEXT, POINTED_QUESTIONS, WAIT_TEXT } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import Icon from './Icon.svelte';
+  import Mark from './Mark.svelte';
   import ProblemNote from './ProblemNote.svelte';
-  import TrialNote from './TrialNote.svelte';
 
   interface Props {
     ws: Workspace;
@@ -17,15 +18,11 @@
   // Kept when the tab is opened again.
   let question = $state(untrack(() => ws.answer?.question ?? ''));
   const checked = $derived(ws.answer?.analysis.checked);
-  const flag = $derived(checked && flagOf(checked));
-  const ORDER = { cited: 0, disputed: 1, other: 2 };
-  const rows = $derived(
-    checked
-      ? ws.answer!.analysis.detector.findings
-          .map((finding) => ({ finding, role: roleOf(finding.id, checked) }))
-          .sort((a, b) => ORDER[a.role] - ORDER[b.role])
-      : [],
+  const examples = $derived(
+    ws.pointed.length ? (ws.demo ? DEMO_POINTED : POINTED_QUESTIONS) : ws.demo ? DEMO_QUESTIONS : EXAMPLE_QUESTIONS,
   );
+  /** Until the first answer, and again for the first question about a box. */
+  const showsExamples = $derived(ws.demo || !ws.answer || (ws.pointed.length > 0 && !ws.answer.about.length));
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -33,23 +30,45 @@
   }
 </script>
 
-{#if ws.canAsk && isUntrained(ws.models.vlm)}<TrialNote about="ask" />{/if}
 {#if !ws.canAsk}
   <div class="unavailable">
     <h2>Tanya jawab belum tersedia</h2>
-    <p>Model bahasa belum terpasang di komputer ini. Penandaan temuan tetap bisa dipakai.</p>
+    <p>Fitur ini belum terpasang di komputer ini. Temuan otomatis tetap bisa dipakai.</p>
   </div>
 {/if}
 
 <form onsubmit={submit}>
   <label for="question">Pertanyaan tentang foto ini</label>
+  {#if ws.canAsk && ws.edits.findings.length}
+    <fieldset class="boxes">
+      <legend class="soft">Bertanya tentang kotak tertentu? Klik kotaknya, di sini atau pada foto.</legend>
+      {#each ws.edits.findings as finding (finding.id)}
+        {const chosen = $derived(ws.about.includes(finding.id))}
+        <button
+          type="button"
+          class={{ chosen, hovered: ws.hovered === finding.id }}
+          aria-pressed={chosen}
+          aria-label="Kotak {numberOf(finding.id)}, {finding.label}"
+          title={finding.label}
+          onpointerenter={() => (ws.hovered = finding.id)}
+          onpointerleave={() => (ws.hovered = null)}
+          onfocus={() => (ws.hovered = finding.id)}
+          onblur={() => (ws.hovered = null)}
+          onclick={() => ws.point(finding.id)}
+        >
+          <Mark label={finding.label} number={numberOf(finding.id)} />
+          {#if chosen}<span>{finding.label}</span><Icon name="close" size={12} />{/if}
+        </button>
+      {/each}
+    </fieldset>
+  {/if}
   <textarea
     id="question"
     rows="2"
     maxlength={QUESTION_LIMIT}
     readonly={ws.demo}
     disabled={!ws.canAsk}
-    placeholder={ws.demo ? 'Pilih pertanyaan demo di bawah' : 'Tanya apa saja tentang foto ini'}
+    placeholder={ws.demo ? 'Pilih pertanyaan demo di bawah' : ws.pointed.length ? 'Tanya tentang kotak yang dipilih' : 'Tanya apa saja tentang foto ini'}
     bind:value={question}
     onkeydown={(event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
@@ -58,9 +77,9 @@
       }
     }}
   ></textarea>
-  {#if ws.canAsk && (!ws.answer || ws.demo)}
+  {#if ws.canAsk && showsExamples}
     <ul class="examples">
-      {#each ws.demo ? DEMO_QUESTIONS : EXAMPLE_QUESTIONS as example (example)}
+      {#each examples as example (example)}
         <li><button type="button" class="link" onclick={() => (question = example)}>{example}</button></li>
       {/each}
     </ul>
@@ -77,48 +96,17 @@
 {#if ws.askProblem}<ProblemNote problem={ws.askProblem} {onrestart} />{/if}
 
 {#if ws.answer && checked}
-  <!-- The flag and the answer must be in sight without scrolling. -->
-  <section aria-live="polite" {@attach (node) => node.scrollIntoView({ block: 'nearest' })}>
-    {#if flag}
-      <div class="flag" role="alert">
-        <Icon name="warn" size={22} />
-        <div><strong>{flag.title}</strong><p>{flag.explanation}</p></div>
-      </div>
+  <!-- The verdict must be in sight without scrolling. -->
+  <section class="answer" aria-live="polite" {@attach (node) => node.scrollIntoView({ block: 'nearest' })}>
+    <p class="soft">{ws.answer.question}</p>
+    <p class={['status', { warn: checked.warn }]} role={checked.warn ? 'alert' : undefined}>
+      {#if checked.warn}<Icon name="warn" size={20} />{/if}
+      {headingOf(checked, ws.answer.about)}
+    </p>
+    <p>{checked.text || NO_ANSWER_TEXT}{#if checked.note}{' '}<span class="note">{checked.note}</span>{/if}</p>
+    {#if ws.changedAi && !ws.answer.about.length}
+      <p class="soft">Jawaban ini memakai temuan asli AI, belum perubahan Anda di tab Temuan.</p>
     {/if}
-    <div class="answer">
-      <p class="soft">{ws.answer.question}</p>
-      <p class="status">{headingOf(checked)}</p>
-      {#if checked.free}
-        <p class="soft">{decidedText(checked)}</p>
-        <p>{checked.free}</p>
-      {:else if checked.answer}
-        <p class="soft">{decidedText(checked)}</p>
-        <p>{checked.answer.jawaban}</p>
-        {#each checked.hints as hint (hint.label)}<p class="soft">{hintRateText(hint)}</p>{/each}
-        {#each checked.hit_rates as rate (rate.label)}<p class="soft">{hitRateText(rate)}</p>{/each}
-        {#if checked.answer.alasan.trim()}<p class="reason"><b>Penjelasan MedGemma:</b> {checked.answer.alasan}</p>{/if}
-        {#if checked.dropped_ids.length}<p class="soft">Rujukan yang tidak dipakai: {checked.dropped_ids.join(', ')}</p>{/if}
-      {:else}
-        <p>Model tidak memberi jawaban yang sah. Coba tanyakan lagi, atau ubah pertanyaannya.</p>
-      {/if}
-    </div>
-    {#if rows.length}
-      <h2>Temuan AI pada foto</h2>
-      <ul>
-        {#each rows as { finding, role } (finding.id)}
-          <li
-            class={[role, { hovered: ws.hovered === finding.id }]}
-            onpointerenter={() => (ws.hovered = finding.id)}
-            onpointerleave={() => (ws.hovered = null)}
-          >
-            <span class="id">{finding.id}</span>
-            <span><b>{finding.label}</b><br />{placeText(finding)}{#if !checked.free}<br />{ROLE_TEXT[role]}{/if}</span>
-            <span class="score">Skor AI {scoreText(finding.score)}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <p class="soft basis">{checked.free ? 'MedGemma melihat foto dan temuan AI' : 'Jawaban disusun dari temuan AI'}, bukan perubahan Anda di tab Temuan.</p>
   </section>
 {/if}
 
@@ -139,78 +127,60 @@
   form label {
     font-weight: 600;
   }
+  .boxes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .boxes legend {
+    padding: 0 0 6px;
+  }
+  .boxes button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 3px;
+    border-color: transparent;
+  }
+  .boxes button.hovered {
+    background: var(--raised);
+  }
+  .boxes button.chosen {
+    padding-right: 8px;
+    border-color: var(--edge);
+    background: var(--raised);
+  }
   .examples button {
     text-align: left;
     justify-content: start;
   }
   section {
+    display: grid;
+    gap: 6px;
+    padding: 12px 16px 16px;
     border-top: 1px solid var(--line);
   }
-  .flag {
-    display: flex;
-    gap: 10px;
-    padding: 12px 16px;
-    background: var(--warn);
-    color: #000;
-  }
-  .flag strong {
-    font-size: 17px;
-    line-height: 1.3;
-  }
-  .answer {
-    display: grid;
-    gap: 4px;
-    padding: 12px 16px 16px;
-  }
   .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 20px;
     font-weight: 600;
     line-height: 1.3;
   }
-  .status + .soft {
-    margin-bottom: 6px;
-  }
-  .reason {
-    margin-top: 6px;
-  }
-  .reason b {
-    font-weight: 600;
+  .status.warn {
+    color: var(--warn);
   }
   .soft {
     color: var(--soft);
     font-size: 13px;
   }
-  section h2 {
-    padding: 0 16px 6px;
-  }
-  li[class] {
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 7px 16px 7px 13px;
-    border-left: 3px solid transparent;
-    font-size: 13px;
-  }
-  li b {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  li.cited {
-    border-left-color: var(--accent);
-  }
-  li.disputed {
-    border-left-color: var(--warn);
-  }
-  li.hovered {
-    background: var(--raised);
-  }
-  .id {
-    font: 600 14px/1.5 var(--mark);
-  }
-  .score {
-    font-variant-numeric: tabular-nums;
-  }
-  .basis {
-    padding: 10px 16px 16px;
+  .note {
+    color: var(--soft);
   }
 </style>

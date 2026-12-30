@@ -112,14 +112,14 @@ _YES_OR_NO = re.compile(
     r"^\s*(?:tolong\s+)?(?:\w+kah|ada|is|are|does|do|has|have)\b|\bada\s+(?:atau\s+)?tidak\b",
     re.IGNORECASE,
 )
-_DISEASE = (
+ILLNESS = (
     r"patah\s+tulang(?:\s+\w*rusuk)?|fraktur|fractures?|emfisema|emphysema|edema(?:\s+paru)?|hernia"
-    r"|s[ck]oliosis|pneumonia|tuber[ck]ulosis|tbc?|kanker|cancer|tumou?r|bron[ck]h?itis|asma|asthma"
+    r"|s[ck]oliosis|pneumoni\w+|tuber[ck]ulosis|tbc?|kanker|cancer|tumou?r|bron[ck]h?itis|asma|asthma"
     r"|covid(?:-19)?|kavitas|cavity|kista|cysts?|selang|kateter|catheter|alat\s+pacu\s+jantung"
     r"|pacemaker|benda\s+asing|efusi\s+peri[ck]ard\w*|gagal\s+jantung|heart\s+failure"
 )
-_OUTSIDE = _words(_DISEASE)
-_ABOUT_ILLNESS = _words(rf"penyakit(?:nya)?|diagnos\w*|(?:men)?derita|diderita|disease|{_DISEASE}")
+_OUTSIDE = _words(ILLNESS)
+_ABOUT_ILLNESS = _words(rf"penyakit(?:nya)?|diagnos\w*|(?:men)?derita|diderita|disease|{ILLNESS}")
 _SIDES = {"kanan": _words("kanan|right"), "kiri": _words("kiri|left")}
 _HEIGHTS = {"atas": _words("atas|upper|apeks|apex"), "bawah": _words("bawah|lower|basal|basis")}
 

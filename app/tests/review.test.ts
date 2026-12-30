@@ -7,7 +7,7 @@ import { addAiFindings, buildReview, EMPTY, freeId, fromReview, originOf, remove
 import { ALIASES, searchLabels } from '../src/lib/text';
 import python from './fixtures/contracts.json';
 
-const ai = python.analyses.agree.detector as DetectorOutput;
+const ai = python.analyses.found.detector as DetectorOutput;
 const frame = { width: ai.width, height: ai.height, midline_px: ai.midline_px };
 const started = addAiFindings(EMPTY, ai, 1);
 const edit = (edits: Edits, id: string, change: object): Edits => ({

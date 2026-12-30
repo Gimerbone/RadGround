@@ -188,9 +188,13 @@ def test_models(tmp_path):
     good = {"status": "tidak_ada", "jawaban": "Tidak.", "alasan": "Terlihat cairan."}
     answers = {0: "rusak", 1: json.dumps(good | {"temuan_id": []})}
     free = ["Umur tidak dapat ditentukan dari foto ini."]
-    answerer = service.Answerer(
-        "uji", lambda _s, _d, _q, n, decided: answers[n] if decided else free[0]
-    )
+    pointed = []
+
+    def generate(_study, _found, _question, n, decided, about):
+        pointed.append([f.label for f in about])
+        return answers[n] if decided else free[0]
+
+    answerer = service.Answerer("uji", generate)
     c = client(tmp_path, detector=fake_detector(), answerer=answerer)
     assert c.get("/health").json()["models"] == {
         "detector": "uji", "classifier": None, "vlm": "uji",
@@ -199,18 +203,32 @@ def test_models(tmp_path):
     assert got["findings"][0]["side"] == "kanan" and got["detector"] == "uji"
     r = post(c, "/analyze", picture(), question="Apakah ada efusi pleura?").json()
     assert r["detector"]["detector"] == "uji" and set(r) == {"detector", "checked"}
-    assert r["checked"]["decided_by"] == "boxes" and r["checked"]["flag"] is None
+    assert r["checked"]["warn"] is False
     # The boxes decide, and only the reason is MedGemma's.
-    answer = r["checked"]["answer"]
-    assert (answer["status"], answer["temuan_id"]) == ("ada", ["F1"])
-    assert answer["alasan"] == "Terlihat cairan." and r["checked"]["free"] is None
+    assert r["checked"]["verdict"] == "found" and "Terlihat cairan." in r["checked"]["text"]
     r = post(c, "/analyze", picture(), question="Berapa umur pasien?").json()["checked"]
-    assert (r["free"], r["answer"], r["decided_by"]) == (free[0], None, "model")
+    assert (r["text"], r["verdict"]) == (free[0], "general")
     for question in ("", "   ", "x" * 501):
         assert post(c, "/analyze", picture(), question=question).status_code == 422
+
+    # A question that points to a box of the doctor.
+    own = {"number": 7, "label": "Nodule/Mass", "box_xyxy_px": [1, 1, 5, 5]}
+    r = post(c, "/analyze", picture(), question="Apa ini?", about=json.dumps([own])).json()
+    assert r["checked"]["text"].startswith("Kotak 7 (ditandai dokter): Nodule/Mass (")
+    assert [b["id"] for b in r["checked"]["boxes"]] == ["F7"]
+    assert pointed[0] == [] and pointed[-1] == ["Nodule/Mass"]
+    for wrong in (
+        "bukan json",
+        json.dumps([own, own]),
+        json.dumps([own | {"label": "Patah tulang"}]),
+        json.dumps([own | {"box_xyxy_px": [1, 1, 9999, 5]}]),
+        json.dumps([own | {"number": n} for n in range(1, 12)]),
+    ):
+        r = post(c, "/analyze", picture(), question="Apa ini?", about=wrong)
+        assert (r.status_code, r.json()["code"]) == (422, "invalid")
     free[0] = ""
     r = post(c, "/analyze", picture(), question="Organ apa ini?").json()["checked"]
-    assert (r["free"], r["state"]) == (None, "error")
+    assert (r["text"], r["verdict"]) == ("", None)
 
 
 def test_second_opinion(tmp_path):
@@ -238,7 +256,7 @@ def test_second_opinion(tmp_path):
     assert got["classifier"] == "k" and len(got["findings"]) == 14
     assert [f["label"] for f in got["findings"] if f["possible"]] == ["Pneumothorax"]
     r = post(c, "/analyze", picture(), question="Apakah ada pneumotoraks?").json()["checked"]
-    assert r["flag_reason"] == "possible" and r["hints"][0]["label"] == "Pneumothorax"
+    assert r["verdict"] == "possible" and "Pneumothorax" in r["text"]
     assert len(asked) == 1  # the answer is about the numbers on the screen
     # MedGemma needs the graphics card for itself.
     assert post(c, "/analyze", picture(), question="Apakah ada efusi?").status_code == 200

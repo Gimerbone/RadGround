@@ -1,94 +1,37 @@
 /** Wording that more than one component needs, or that follows from data. */
 import { leadOf, needsCheck, topLabels, type Case, type Filter } from './cases';
-import { FINDINGS, type CheckedAnswer, type ClassScore, type Finding, type Label, type Level, type Levels, type Study, type VlmAnswer } from './contracts';
+import { FINDINGS, type CheckedAnswer, type ClassScore, type Finding, type Label, type Level, type Levels, type Pointed, type Study } from './contracts';
 import type { Origin } from './review';
 
-const FLAG_EXPLANATION: Record<NonNullable<CheckedAnswer['flag_reason']>, string> = {
-  contradicts_itself: 'Status dan kalimat jawaban model saling bertentangan. Jangan dipakai.',
-  not_located: 'Jawaban menyatakan ada, tetapi detektor tidak menemukan lokasinya.',
-  not_cited: 'Jawaban menyatakan ada tanpa merujuk kotak, padahal detektor punya temuan yang sesuai.',
-  detector_disagrees: 'Jawaban menyatakan tidak ada, tetapi detektor menemukannya.',
-  finding_mismatch: 'Jawaban menyebut temuan yang tidak ada pada kotak yang dirujuk.',
-  zone_mismatch: 'Tinggi (atas/bawah) yang disebut jawaban berbeda dari kotak yang dirujuk.',
-  side_mismatch: 'Sisi yang disebut jawaban berbeda dari sisi kotak yang dirujuk.',
-  model_unsure: 'Model tidak yakin dengan jawabannya.',
-  explanation_disagrees: 'Penjelasan MedGemma berlawanan dengan kotak AI. Jawabannya tetap mengikuti kotak.',
-  possible: 'Klasifikasi seluruh foto mencurigainya, tetapi tidak ada kotak. AI tidak tahu lokasinya, jadi periksa sendiri fotonya.',
-  cannot_judge: 'AI penanda jarang atau tidak pernah menemukan jenis ini. Tidak ada kotak bukan berarti tidak ada kelainan.',
-  not_checked: 'Pertanyaan ini di luar 14 jenis temuan AI penanda, jadi jawaban MedGemma tidak bisa dicocokkan dengan kotak.',
-  unsupported: 'Jawaban MedGemma menyebut temuan yang tidak punya kotak AI.',
-  denies_box: 'Jawaban MedGemma menyangkal temuan yang punya kotak AI.',
-  advice: 'Kegawatan, pengobatan, dan pemeriksaan lanjutan adalah keputusan dokter, bukan AI.',
-};
-
-export function flagOf(checked: CheckedAnswer): { title: string; explanation: string } | null {
-  if (checked.flag === null || checked.flag_reason === null) return null;
-  return {
-    title: checked.flag.charAt(0).toUpperCase() + checked.flag.slice(1),
-    explanation: FLAG_EXPLANATION[checked.flag_reason],
-  };
-}
-
 /**
- * The big word above an answer. A model that contradicts itself has not said either. When the
- * boxes decide, "Tidak ditemukan" and not "Tidak ada": only a doctor can say that.
+ * The big word above an answer. "Tidak ditemukan" and not "Tidak ada": only a doctor can say that.
  */
-export const headingOf = ({ answer, free, flag_reason, decided_by }: CheckedAnswer) =>
-  free !== null
-    ? 'Jawaban MedGemma'
-    : answer === null
-    ? 'Tidak ada jawaban'
-    : flag_reason === 'contradicts_itself'
-      ? 'Tidak jelas'
-      : flag_reason === 'possible'
-        ? 'Mungkin ada'
-      : (decided_by === 'boxes' ? BOXES_TEXT : STATUS_TEXT)[answer.status];
-
-const BOXES_TEXT: Record<VlmAnswer['status'], string> = {
-  ada: 'Ditemukan',
-  tidak_ada: 'Tidak ditemukan',
-  tidak_yakin: 'Tidak bisa dinilai',
+export const HEADING: Record<NonNullable<CheckedAnswer['verdict']>, string> = {
+  found: 'Ditemukan',
+  possible: 'Mungkin ada',
+  not_found: 'Tidak ditemukan',
+  cannot_judge: 'Tidak bisa dinilai',
+  general: 'Jawaban AI',
 };
 
-export const decidedText = ({ decided_by, hints, free }: CheckedAnswer): string =>
-  free !== null ? 'Kata-kata model bahasa, bukan dari kotak AI. Bisa salah, juga untuk pengetahuan umum.' : decided_by === 'model' ? 'Dijawab MedGemma, tanpa kotak AI' : hints.length ? 'Ditentukan dari kotak dan klasifikasi AI' : 'Ditentukan dari kotak AI';
+const and = new Intl.ListFormat('id-ID');
 
-/** What "no box" is worth. */
-export const hitRateText = ({ label, region, found, images }: CheckedAnswer['hit_rates'][number]) =>
-  region !== null
-    ? `Saat diuji, AI penanda menemukan kelainan di ${region} pada ${found} dari ${images} foto yang memilikinya.`
-    : label === null
-    ? `Saat diuji, AI penanda menemukan sesuatu pada ${found} dari ${images} foto yang ada kelainannya.`
-    : `Saat diuji, AI penanda menemukan ${label} pada ${found} dari ${images} foto yang memilikinya.`;
+export const headingOf = ({ verdict }: CheckedAnswer, about: Pointed[]): string =>
+  about.length ? `Tentang kotak ${and.format(about.map((p) => `${p.number}`))}` : verdict === null ? 'Tidak ada jawaban' : HEADING[verdict];
 
-/** What a suspicion is worth. */
-export const hintRateText = ({ label, right, hints }: ClassScore) =>
-  `Saat diuji, ${Math.round((100 * right) / hints)}% dugaan ${label} seperti ini benar (${right} dari ${hints}).`;
+export const NO_ANSWER_TEXT = 'AI tidak bisa menjawab ini. Coba tanyakan lagi, atau ubah pertanyaannya.';
 
-export const CLASS_MARK = { boxed: 'Ada kotak AI', possible: 'Mungkin ada, tanpa kotak' } as const;
-
-const STATUS_TEXT: Record<VlmAnswer['status'], string> = {
-  ada: 'Ada',
-  tidak_ada: 'Tidak ada',
-  tidak_yakin: 'Tidak yakin',
+/** What a suspicion is worth. The same words as in an answer (src/cxr/decision.py). */
+export const worthText = ({ right, hints }: ClassScore): string => {
+  const share = right === 0 ? 'tidak satu pun foto' : right === hints ? 'semua foto' : `sekitar ${Math.min(99, Math.max(1, Math.round((100 * right) / hints)))} dari 100 foto`;
+  return `Saat diuji, dugaan seperti ini benar pada ${share}.`;
 };
 
-/**
- * cited: the answer points at this box. disputed: the checker shows it because the answer
- * says otherwise. other: found by the detector, but not part of this answer.
- */
-export type Role = 'cited' | 'disputed' | 'other';
-
-export function roleOf(id: string, checked: CheckedAnswer): Role {
-  if (checked.answer?.temuan_id.includes(id)) return 'cited';
-  return checked.boxes.some((box) => box.id === id) ? 'disputed' : 'other';
-}
-
-export const ROLE_TEXT: Record<Role, string> = {
-  cited: 'Dirujuk jawaban',
-  disputed: 'Bertentangan dengan jawaban',
-  other: 'Tidak dirujuk jawaban',
-};
+/** The numbers of the boxes that a question names, as in "Apa arti kotak 2 dan 3?". */
+export const numbersIn = (question: string): number[] =>
+  [...question.matchAll(/\b(?:kotak|box|temuan)\s+(?:nomor\s+|no\.?\s*)?(\d{1,4}(?:\s*(?:,|dan|&|and)\s*\d{1,4})*)\b/gi)].flatMap(([, run]) =>
+    [...run!.matchAll(/\d+/g)].map(Number),
+  );
 
 /** The service names its versions. Saved reviews keep the name, so old boxes stay recognisable. */
 export const isUntrained = (version: string | null | undefined): boolean => version?.includes('untrained') ?? false;
@@ -97,9 +40,8 @@ export const versionText = (version: string | null): string =>
   version === null ? 'belum tersedia' : isUntrained(version) ? `${version} (belum dilatih)` : version;
 
 export const UNTRAINED_TEXT = {
-  findings: 'Model penanda belum dilatih. Kotak AI ini hanya untuk mencoba aplikasi dan biasanya salah.',
-  list: 'Model penanda belum dilatih. Temuan dan urutan AI hanya untuk mencoba aplikasi.',
-  ask: 'Model bahasa belum dilatih khusus untuk aplikasi ini, jadi penjelasannya bisa keliru.',
+  findings: 'AI belum dilatih. Temuannya hanya untuk mencoba aplikasi dan biasanya salah.',
+  list: 'AI belum dilatih. Temuan dan urutannya hanya untuk mencoba aplikasi.',
 };
 
 export const sideText = (side: Finding['side']) => (side === 'tengah' ? 'garis tengah' : `${side} pasien`);
@@ -189,7 +131,7 @@ export const ALIASES: Record<Label, string[]> = {
   'Other lesion': ['lesi lain', 'lesi lainnya'],
   'Pleural effusion': ['efusi pleura', 'cairan pleura'],
   'Pleural thickening': ['penebalan pleura'],
-  Pneumothorax: ['pneumotoraks'],
+  Pneumothorax: ['pneumotoraks', 'pneumothoraks', 'pneumotorax'],
   'Pulmonary fibrosis': ['fibrosis paru', 'fibrosis pulmonal'],
 };
 
@@ -203,8 +145,8 @@ export function searchLabels(query: string): Label[] {
 
 /** How long an answer takes, and why. */
 export const WAIT_TEXT = {
-  cold: 'Biasanya 3 sampai 10 detik. Pertanyaan pertama lebih lama, karena model disiapkan dulu.',
-  loading: 'Model bahasa masih disiapkan, jadi jawaban ini bisa lebih lama.',
+  cold: 'Biasanya 3 sampai 10 detik. Pertanyaan pertama lebih lama, karena AI disiapkan dulu.',
+  loading: 'AI masih disiapkan, jadi jawaban ini bisa lebih lama.',
   ready: 'Biasanya 3 sampai 10 detik.',
 } as const;
 
@@ -215,6 +157,8 @@ export const EXAMPLE_QUESTIONS = [
   'Organ apa yang ada di bagian tengah dada?',
   'Apa perbedaan konsolidasi dan atelektasis?',
 ];
+
+export const POINTED_QUESTIONS = ['Jelaskan temuan ini.', 'Apa arti temuan ini?', 'Apa saja kemungkinan penyebabnya?'];
 
 export const SHORTCUTS: [string, string][] = [
   ['Buka berkas', 'Ctrl O'],
@@ -228,7 +172,7 @@ export const SHORTCUTS: [string, string][] = [
   ['Balik hitam-putih', 'X'],
   ['Perbesar, perkecil', '+, -'],
   ['Seluruh foto, ukuran asli', 'F, 1'],
-  ['Kotak asli AI', 'A'],
+  ['Temuan asli AI', 'A'],
   ['Rincian berkas', 'I'],
   ['Geser kotak terpilih', 'Panah'],
   ['Geser lebih jauh', 'Shift Panah'],

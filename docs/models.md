@@ -76,15 +76,29 @@ The owner decided this after the comparison below. "Ada" here means that the app
 
 The 95% range of the difference on the 400 questions is +0.05 to +0.14. MedGemma's answer was read from the first word of its status, which it would have written next.
 
-What the app does with a question (`cxr/question.py` sorts it, then `cxr/decision.py` and `cxr/checker.py`):
+What the app does with a question (`cxr/question.py` sorts it, then `cxr/decision.py`, `cxr/pointing.py` and `cxr/checker.py`). The doctor sees one heading and one paragraph, and never the name of a model:
 
 | Question | Heading | Text | MedGemma |
 |---|---|---|---|
-| About one of the 14 findings, or about findings in general, with a box | Ditemukan | Written by code from the boxes: finding, side, zone | Gives the reason |
+| About one of the 14 findings, or about findings in general, with a box | Ditemukan | Written by code from the boxes: finding, side, zone | Adds a reason |
 | Without a box, but the classifier suspects it (`second_opinion.md`) | Mungkin ada, with a warning | How many such hints were right in the test. Nobody knows where | Is not asked |
-| Without both | Tidak ditemukan | Plus how often the box model finds this finding | Gives the reason |
-| Without both, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | "No box" says nothing here | Is not asked: its reason would sound like an answer |
-| Anything else ("Organ apa yang ada di bagian tengah dada?") | Jawaban MedGemma | Up to three plain sentences, always with the line that they do not come from the boxes and can be wrong | Answers freely |
+| Without both | Tidak ditemukan | Plus how often such a finding is missed | Adds a description |
+| Without both, for a finding that is shown on fewer than 1 in 5 of the pictures that have it | Tidak bisa dinilai, with a warning | Finding nothing says nothing here | Is not asked: its reason would sound like an answer |
+| About boxes the doctor points to | Tentang kotak 3 | What the box is, where, and how often such boxes were right | Explains it |
+| Anything else ("Organ apa yang ada di bagian tengah dada?") | Jawaban AI | Up to three plain sentences, and that they can be wrong | Answers freely |
+
+### One answer without contradictions (30 December 2026)
+
+- **The owner asked for one text**, without models or "kotak AI", and never "tidak ditemukan" above an explanation that names a finding.
+- **Sentences by MedGemma that do not fit are left out**, before anything is shown: a finding without a box, a denied box, a wrong side or height, "tidak ada kelainan" (the heading says that, with its worth), illnesses outside the 14 findings.
+- **When MedGemma notices something that no box shows, the app does not pass it on.** Measured on the 197 validation pictures without any box: in 16 cases MedGemma named a finding as present. Two or more radiologists agreed in 1 case, at least one in 3. As "Mungkin ada" that would be a false alarm 15 times out of 16. The classifier's suspicions, which are right far more often, do become "Mungkin ada".
+
+### Questions about a box (30 December 2026)
+
+- **MedGemma cannot tell whether a box is right.** Asked "Apakah ini benar ...?" about 15 validation boxes that two radiologists confirmed and 15 that nobody had marked (`vqa_val`, drawn at random), it said yes 30 times. Therefore it is not asked. The app says what the box is, how often such boxes were right in the test, and that the AI cannot confirm it.
+- An enlarged picture of the box made no difference: still 30 times yes, explanations as long as before, and 7.4 instead of 6.3 seconds. It was left out again.
+- The wording matters. "Jelaskan temuan ini" first got only the name and the place back. Told that the doctor knows both, MedGemma explains what the finding is, how it looks and what can cause it. Tried on the drawn test picture only.
+- The explanations are textbook knowledge and can be wrong. The line "Penjelasan AI bisa salah" is always there.
 
 ### Any question (30 December 2026)
 
@@ -92,9 +106,9 @@ What the app does with a question (`cxr/question.py` sorts it, then `cxr/decisio
 - **A question about "kelainan" or "normal" is only for the boxes if every word in it is known** (`cxr/question.py`). An unknown word sends it to MedGemma. All 113 wordings published in Indo-CXR-VQA still go to the boxes.
 - **Regions:** "parenkim paru" is every finding except the three of the pleura and the large heart or aorta. "Paru" includes the pleura. Calcification and "other lesion" count as lung. Boxes elsewhere are still named: "Temuan lain pada foto: ...". **A doctor should check these definitions.**
 - Side and height in the question ("kiri atas") choose among the boxes.
-- **An amber warning on a free answer** appears when it names a finding without a box, denies one that has a box, claims something about the patient that nothing here can check ("tidak ada patah tulang"), or when the question is about urgency or treatment.
+- **An amber warning on a free answer** appears when it claims something about the patient that nothing here can check ("tidak ada patah tulang"), or when the question is about urgency or treatment. Sentences that name a finding without a box or deny one that has a box are left out.
 - **MedGemma gets a few textbook facts with every free question** (`FACTS` in `cxr/vlm/prompt.py`): what lies in the middle of the chest and under the lungs, which side the liver, stomach and heart apex are on, and that air is black and fluid white. Without them it often said that the lungs are in the middle of the chest. On 12 validation pictures with three such questions, 10 of 36 answers fitted without the facts and 35 of 36 with them. The price: it answers from the textbook, also for a patient whose heart is on the right.
-- **Its longer explanations can still be medically wrong.** On a drawn test picture it wrote that fluid looks "lebih putih atau lebih gelap", and that a pneumothorax makes a white shadow. No check notices that. Therefore the line "Bisa salah, juga untuk pengetahuan umum" is always there.
+- **Its longer explanations can still be medically wrong.** On a drawn test picture it wrote that fluid looks "lebih putih atau lebih gelap", and that a pneumothorax makes a white shadow. No check notices that. Only "putih yang lebih gelap" and the like are left out. Therefore the line "Ini jawaban umum dari AI dan bisa salah" is always there.
 
 One region asked about, on the validation pictures (chosen on them, so a little flattered). "Before" is the old answer, which counted every box:
 
@@ -124,7 +138,7 @@ Free answers on 8 validation pictures, 24 questions asked twice (`cxr.vlm.free`,
 - **Why "Tidak ditemukan" needs its number:** among pictures that have the finding, the box model shows a box on 92% for a large heart or aorta, 57% effusion, 51% nodule, 35% fibrosis, 24% opacity and 22% infiltration. ILD (16%), thickening (15%), consolidation (3%), calcification (1%), atelectasis, pneumothorax and "other lesion" (0%) are "tidak bisa dinilai" without a box.
 - These numbers are stored with each version (`hits`). They come from 5,174 pictures (`cxr.detector.other_half`): each half looked at the pictures that only the other half trained on. The 609 validation pictures have few of the rare findings and look better for some (ILD 43%, thickening 22%), partly by chance, partly because epoch and threshold were chosen on them, and partly because there both halves work together. The app tells the doctor the lower numbers.
 - When a box is shown, the finding is there in most cases: effusion 33 of 35 pictures, fibrosis 37 of 45, heart 157 of 184, aorta 200 of 239. Pictures where only one radiologist saw it are left out, so this is a little flattered.
-- MedGemma's reason is flagged when it denies the finding, names another side or height, or names a finding without a box.
+- Sentences in MedGemma's reason that deny the finding, name another side or height, or name a finding without a box are left out.
 - **The rule on all 3,256 yes/no questions, before the classifier's hints** (`cxr.detector.answers --boxes-only`, half of them about something that is there):
 
 | The app says | Questions | Right |

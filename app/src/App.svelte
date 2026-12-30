@@ -45,12 +45,16 @@
   let dropping = $state(false);
 
   const current = $derived(ws.current);
-  const showsAnswer = $derived(tab === 'ask' && ws.answer !== null);
+  /** On the other tab a click on a box points to it for a question. */
+  const editing = $derived(tab === 'findings');
+  /** An answer about boxes that the doctor pointed to needs no others. */
+  const showsAnswer = $derived(!editing && ws.answer !== null && !ws.answer.about.length);
   const boxes = $derived(
     showsAnswer
-      ? answerBoxes(ws.answer!.analysis)
-      : reviewBoxes(ws.edits.findings, ws.ai, ws.pending, originals, (finding) => ws.boxOf(finding)),
+      ? answerBoxes(ws.answer!.analysis, ws.edits.findings)
+      : reviewBoxes(ws.edits.findings, ws.ai, ws.pending, originals && editing, (finding) => ws.boxOf(finding)),
   );
+  const pointed = $derived(editing ? [] : ws.pointed.map((f) => (showsAnswer ? (f.aiId ?? f.id) : f.id)));
   const { batch } = ws;
   /** Several pictures were opened. The one on screen may still be another. */
   const showsHome = $derived(ws.home || !ws.busyWithPictures);
@@ -116,6 +120,13 @@
     tool = tool === 'draw' ? 'select' : 'draw';
   }
 
+  async function askAbout(finding: { id: string }) {
+    if (!ws.about.includes(finding.id)) ws.point(finding.id);
+    tab = 'ask';
+    await tick();
+    document.getElementById('question')?.focus();
+  }
+
   function placePending(box: typeof ws.pending) {
     ws.select(null);
     ws.pending = box;
@@ -127,11 +138,12 @@
     if (details) details = false;
     else if (ws.pending) ws.pending = null;
     else if (tool !== 'select') tool = 'select';
+    else if (!editing) ws.about = [];
     else ws.select(null);
   }
 
   function arrow(dx: number, dy: number, far: boolean) {
-    const finding = showsAnswer ? undefined : ws.selectedFinding;
+    const finding = editing ? ws.selectedFinding : undefined;
     if (!finding || !viewer || !current) return viewer?.panBy(-dx * 60, -dy * 60);
     const step = viewer.nudgeStep() * (far ? 10 : 1);
     ws.change(finding.id, { box: moveBox(finding.box, dx * step, dy * step, current.study) }, 'nudge');
@@ -143,14 +155,14 @@
     h: () => (tool = 'pan'),
     w: () => (tool = tool === 'window' ? 'select' : 'window'),
     x: () => (display = { ...display, invert: !display.invert }),
-    a: () => ws.ai && !showsAnswer && (originals = !originals),
+    a: () => ws.ai && editing && (originals = !originals),
     i: () => (details = !details),
     f: () => viewer?.fit(),
     '1': () => viewer?.actualSize(),
     '+': () => viewer?.zoomBy(1.25),
     '=': () => viewer?.zoomBy(1.25),
     '-': () => viewer?.zoomBy(0.8),
-    delete: () => ws.selected && !showsAnswer && ws.remove(ws.selected),
+    delete: () => ws.selected && editing && ws.remove(ws.selected),
     l: () => batch.active && (listed = !listed),
     escape,
   };
@@ -165,7 +177,7 @@
       if (key === 'o') dialogOpen || void (event.shiftKey ? chooseFolder() : chooseFiles());
       else if (key === 'f') dialogOpen || void searchFiles();
       else if (key === 's') dialogOpen || showsHome || saveDraft();
-      else if ((key === 'z' || key === 'y') && !typing && current && !showsAnswer && !showsHome) redo ? ws.redo() : ws.undo();
+      else if ((key === 'z' || key === 'y') && !typing && current && editing && !showsHome) redo ? ws.redo() : ws.undo();
       else return;
       event.preventDefault();
       return;
@@ -374,12 +386,12 @@
         <ToolRail
           {tool}
           disabled={false}
-          editable={!showsAnswer}
-          canUndo={ws.history.past.length > 0 && !showsAnswer}
-          canRedo={ws.history.future.length > 0 && !showsAnswer}
+          editable={editing}
+          canUndo={ws.history.past.length > 0 && editing}
+          canRedo={ws.history.future.length > 0 && editing}
           invert={display.invert}
-          originals={originals && !showsAnswer}
-          hasAi={ws.ai !== null && !showsAnswer}
+          originals={originals && editing}
+          hasAi={ws.ai !== null && editing}
           ontool={(next) => (next === 'draw' ? startDrawing() : (tool = next))}
           onundo={ws.undo}
           onredo={ws.redo}
@@ -399,13 +411,15 @@
               image={{ url: current.url, width: current.study.width, height: current.study.height }}
               midline={ws.midline}
               {boxes}
-              editable={!showsAnswer}
-              selected={ws.pending && !showsAnswer ? PENDING_KEY : ws.selected}
+              editable={editing}
+              selected={!editing ? null : ws.pending ? PENDING_KEY : ws.selected}
+              {pointed}
               bind:hovered={ws.hovered}
               {tool}
               bind:display
               bind:zoom
-              onselect={(key) => key !== PENDING_KEY && !showsAnswer && ws.select(key)}
+              onselect={(key) => key !== PENDING_KEY && ws.select(key)}
+              onpoint={ws.point}
               onpreview={(preview) => (ws.preview = preview?.id === PENDING_KEY ? null : preview)}
               onchange={(key, box) => (key === PENDING_KEY ? (ws.pending = box) : ws.change(key, { box }))}
               ondraw={placePending}
@@ -468,6 +482,7 @@
                 onadd={startDrawing}
                 onaddmiddle={() => viewer && placePending(viewer.middleBox())}
                 onreveal={(box) => viewer?.reveal(box)}
+                onask={(finding) => void askAbout(finding)}
                 onrestart={restart}
               />
             {:else}
@@ -487,7 +502,7 @@
   <footer>
     <span>{DISCLAIMER}</span>
     {#if current && !showsHome}
-      {#if showsAnswer}<span>Kotak pada foto: temuan AI untuk jawaban ini</span>{/if}
+      {#if showsAnswer && ws.changedAi}<span>Kotak pada foto: temuan asli AI, tanpa perubahan Anda</span>{/if}
       <span class="zoom">Zum {zoom}%</span>
     {/if}
   </footer>

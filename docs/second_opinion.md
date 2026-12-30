@@ -71,7 +71,7 @@ It is better at calcification (39 against 29 of 139) and ILD (44 against 21 of 1
 ## In the app (since 30 December 2026)
 
 - **"Mungkin ada"** is a new answer between "Ditemukan" and "Tidak ditemukan": there is no box, but the classifier suspects the finding. It always carries a warning, says how many such hints were right in the test, and says that nobody knows where. MedGemma is not asked for a reason.
-- **"Klasifikasi seluruh foto"** below the list of findings shows the scores of all 14 findings, suspicions first. A hint is also named above the list, and in the case list of a folder ("Mungkin Pneumothorax").
+- **"Peluang jenis temuan lain"** below the list of findings, folded away, shows the scores of the findings without a box, suspicions first. A hint is named above the list with what it is worth, and in the case list of a folder ("Mungkin Pneumothorax").
 - **It never draws a box, never takes one away, and never enters the doctor's review by itself.**
 - The score is a share: of the test pictures with a score like this, so many had the finding. On the validation pictures it holds well (said 0.50, true 0.55; said 0.94, true 0.94).
 - **The classifier's score decides alone**, without the weak box of the tables above. Then the number on the screen is the one that decides. It costs little on the large set (1,053 instead of 1,096 of 3,040 noticed) and more on the 609 validation pictures (98 instead of 120 of 313, with 63 instead of 75 false hints).

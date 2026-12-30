@@ -17,7 +17,9 @@ const TAGS = [
   { title: 'Gambar', tags: [['(0028,0010)', 'Baris', `${HEIGHT}`], ['(0028,0011)', 'Kolom', `${WIDTH}`]] },
 ].map(({ title, tags }) => ({ title, tags: tags.map(([tag, name, value]) => ({ tag: tag!, name: name!, value: value! })) }));
 
-export const DEMO_QUESTIONS = demo.answers.map((a) => a.question);
+export const DEMO_QUESTIONS = demo.answers.filter((a) => a.about === null).map((a) => a.question);
+/** About a box. */
+export const DEMO_POINTED = [...new Set(demo.answers.filter((a) => a.about !== null).map((a) => a.question))];
 
 /** A made-up chest. The dark lungs, the heart and the letter L are only there to give a sense of place. */
 export async function drawDemoPicture(): Promise<Blob> {
@@ -111,10 +113,11 @@ export function createDemoClient(picture: Blob, delayMs = 500): CxrClient {
       await wait(signal);
       return checkClasses(demo.classification);
     },
-    async analyze(file, question, study, signal) {
+    async analyze(file, question, about, study, signal) {
       only(file);
       await wait(signal);
-      const found = demo.answers.find((a) => a.question === question);
+      if (about.length > 1) throw new ServiceError('invalid', 'demo', 'Mode demo hanya menjawab tentang satu kotak.');
+      const found = demo.answers.find((a) => a.question === question && a.about === (about[0]?.label ?? null));
       if (!found) throw new ServiceError('invalid', 'demo', 'Mode demo hanya menjawab pertanyaan yang tersedia.');
       return checkAnalysis(found.analysis, study);
     },

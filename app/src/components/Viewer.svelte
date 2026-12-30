@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+  import { COLORS } from '../lib/colors';
   import { dragDisplay, transfer, isNeutral, NEUTRAL, type Display } from '../lib/display';
   import { centredBox, drawBox, HANDLES, moveBox, resizeBox, type Handle } from '../lib/edit';
   import type { FilmBox } from '../lib/film';
@@ -29,14 +30,18 @@
     image: { url: string; width: number; height: number };
     midline: number | null;
     boxes: FilmBox[];
+    /** false: a click on a box points to it for a question. */
     editable: boolean;
     selected: string | null;
+    /** Boxes that the question points to. */
+    pointed: string[];
     hovered: string | null;
     tool: Tool;
     display: Display;
     /** Percent, for the status line. */
     zoom?: number;
     onselect: (key: string | null) => void;
+    onpoint: (key: string) => void;
     onpreview: (preview: { id: string; box: Box } | null) => void;
     onchange: (key: string, box: Box) => void;
     ondraw: (box: Box) => void;
@@ -47,18 +52,21 @@
     boxes,
     editable,
     selected,
+    pointed,
     hovered = $bindable(),
     tool,
     display = $bindable(),
     zoom = $bindable(100),
     onselect,
+    onpoint,
     onpreview,
     onchange,
     ondraw,
   }: Props = $props();
 
   type Drag = { pointer: number; at: Point } & (
-    | { kind: 'pan' | 'window' }
+    /** key: of the box under the pointer, which a click without a drag points to. */
+    | { kind: 'pan' | 'window'; key?: string }
     | { kind: 'draw'; from: Point }
     | { kind: 'move'; key: string; start: Box; from: Point }
     /** grab: from the pointer to the edge it holds, in image pixels. */
@@ -100,7 +108,6 @@
     doctor: 'doctor',
     original: 'ai',
     cited: 'check',
-    disputed: 'warn',
   };
 
   $effect(() => {
@@ -167,8 +174,9 @@
     }
     const key = target.closest<SVGElement | HTMLElement>('[data-key]')?.dataset.key;
     const hit = boxes.find((b) => b.key === key);
+    if (!editable) return { ...base, kind: 'pan', key: hit?.key };
     onselect(hit?.key ?? null);
-    return hit && editable ? { ...base, kind: 'move', key: hit.key, start: hit.box, from } : { ...base, kind: 'pan' };
+    return hit ? { ...base, kind: 'move', key: hit.key, start: hit.box, from } : { ...base, kind: 'pan' };
   }
 
   function onpointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
@@ -213,6 +221,7 @@
     const [done, box] = [drag, live];
     drag = null;
     live = null;
+    if (done?.kind === 'pan' && done.key && keep && !moved) onpoint(done.key);
     if (!done || !box) return;
     onpreview(null);
     if (!keep) return;
@@ -246,7 +255,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class={['frame', `tool-${tool}`, drag && `drag-${drag.kind}`]}
+  class={['frame', `tool-${tool}`, drag && `drag-${drag.kind}`, { pointing: !editable }]}
   role="group"
   aria-label="Foto rontgen"
   tabindex="0"
@@ -284,9 +293,10 @@
     {#if live}
       <line class="midline" x1={midlineX} x2={midlineX} y1={picture.y} y2={picture.y + picture.height} />
     {/if}
-    {#each shown as { key, kind, rect } (key)}
+    {#each shown as { key, kind, label, rect } (key)}
       <g
-        class={['box', kind, { selected: key === selected, hovered: key === hovered }]}
+        class={['box', kind, { selected: key === selected, hovered: key === hovered, pointed: pointed.includes(key) }]}
+        style:--box={kind !== 'original' && label ? COLORS[label] : undefined}
         data-key={kind === 'original' ? undefined : key}
         role="presentation"
         onpointerenter={() => !drag && (hovered = key)}
@@ -311,14 +321,15 @@
 
   {#each shown as { key, kind, rect, tag, label } (key)}
     <div
-      class={['tag', kind, { selected: key === selected, hovered: key === hovered }]}
+      class={['tag', kind, { selected: key === selected, hovered: key === hovered, pointed: pointed.includes(key) }]}
+      style:--box={kind !== 'original' && label ? COLORS[label] : undefined}
       data-key={kind === 'original' ? undefined : key}
       style:left="{Math.min(Math.max(rect.x - 1, 0), Math.max(0, size.width - 40))}px"
       style:top="{Math.max(kind === 'original' ? rect.y + rect.height + 2 : rect.y - 24, 0)}px"
     >
       {#if ICONS[kind]}<Icon name={ICONS[kind]} size={13} />{/if}
       {tag}
-      {#if key === selected || key === hovered || kind === 'pending'}<span>{label}</span>{/if}
+      {#if key === selected || key === hovered || kind === 'pending' || pointed.includes(key)}<span>{label ?? 'pilih jenis temuan'}</span>{/if}
     </div>
   {/each}
 
@@ -383,7 +394,7 @@
     stroke-dasharray: 2 6;
   }
 
-  /* What a box is can be told from its line and its tag, not only from its colour. */
+  /* Its colour tells the kind of finding, its line where it comes from. The tag says both in words. */
   .box {
     --box: var(--accent);
     pointer-events: none;
@@ -391,6 +402,10 @@
   .tool-select .box[data-key] {
     pointer-events: all;
     cursor: move;
+  }
+  .pointing.tool-select .box[data-key],
+  .pointing.tool-select .tag[data-key] {
+    cursor: pointer;
   }
   .box rect {
     fill: transparent;
@@ -409,6 +424,10 @@
   .pending .line {
     stroke-dasharray: 7 4;
   }
+  /* Found, but not what was asked for. */
+  .other:not(.hovered, .pointed) {
+    opacity: 0.55;
+  }
   .original {
     --box: #fff;
   }
@@ -416,11 +435,14 @@
     stroke-width: 1.25;
     stroke-dasharray: 1.5 4;
   }
-  .other {
-    --box: #c9cdcf;
+  .cited .line,
+  .pointed .line {
+    stroke-width: 2.5;
   }
-  .disputed {
-    --box: var(--warn);
+  .pointed .line {
+    fill: var(--box);
+    fill-opacity: 0.12;
+    stroke-dasharray: none;
   }
   .hovered .line {
     stroke-width: 3;
@@ -481,12 +503,7 @@
     background: rgb(0 0 0 / 0.75);
     color: #fff;
   }
-  .tag.other {
-    --box: #c9cdcf;
-  }
-  .tag.disputed {
-    --box: var(--warn);
-  }
+  .tag.pointed,
   .tag.selected,
   .tag.hovered {
     z-index: 1;

@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cxr.checker import check
 from cxr.contracts import build_detector_output, dump_vlm_answer, parse_vlm_answer
 from cxr.data.annotations import box_match_rate, build_truth, summarise
 from cxr.data.audit import leak_score, mask_finding
@@ -10,6 +9,7 @@ from cxr.data.vqa_build import BuildConfig, ImageCase, _answer, build_rows
 from cxr.data.vqa_build import summarise as summarise_rows
 from cxr.eval.metrics import yes_no_metrics
 from cxr.labels import FINDINGS, NO_FINDING
+from cxr.vlm.alone import check
 
 W = H = 1000
 RIGHT_LOW = (50, 700, 300, 900)  # patient's right

@@ -1,9 +1,9 @@
 import pytest
 
-from cxr.checker import FLAG_REVIEW, respond
+from cxr.checker import ADVICE, GENERAL, NOT_CHECKED, respond
 from cxr.contracts import build_detector_output, free_answer_ended, parse_free_answer
 from cxr.data.vqa_build import QUESTIONS
-from cxr.decision import ANY, HitRate, decide
+from cxr.decision import ANY, decide
 from cxr.labels import FINDINGS
 from cxr.question import REGIONS, read
 from cxr.vlm.prompt import FACTS, FREE, before_echo, echoes, free_messages, free_text
@@ -95,7 +95,10 @@ def test_only_findings_of_the_region_count():
     d = decide(PARENCHYMA, OUTSIDE_LUNG, HITS)
     assert d.answer.status == "tidak_ada" and d.boxes == []
     assert d.answer.jawaban.startswith("AI tidak menemukan kelainan di parenkim paru.")
-    assert d.hit_rates == [HitRate(label=None, region="parenkim paru", found=44, images=100)]
+    assert d.note == (
+        "Saat diuji, AI melewatkan kelainan di parenkim paru pada sekitar 56 dari 100 foto yang "
+        "memilikinya."
+    )
     # The lungs as a whole have the pleura with them, the heart never.
     assert decide("Apakah paru normal?", OUTSIDE_LUNG, HITS).answer.temuan_id == ["F1"]
     assert decide("Apakah jantung normal?", DET, HITS).answer.temuan_id == ["F2"]
@@ -129,38 +132,49 @@ def test_regions_cover_every_finding_once_or_more():
     assert not REGIONS["parenkim paru"] & REGIONS["pleura"]
 
 
-def free(question, text, detector=DET):
+def free(question, *texts):
     asked = []
-    r = respond(lambda n, decided: asked.append(decided) or text, detector, question, HITS)
-    assert r.answer is None and r.decided_by == "model" and r.boxes == []
-    assert (r.flag == FLAG_REVIEW) == (r.flag_reason is not None)
-    return r, asked
+
+    def generate(n, decided):
+        asked.append(decided)
+        return texts[min(n, len(texts) - 1)]
+
+    r = respond(generate, DET, question, HITS)
+    assert r.boxes == [] and set(asked) == {None}
+    return r, len(asked)
 
 
 @pytest.mark.parametrize(
-    ("question", "text", "problem"),
+    ("question", "text", "kept", "note"),
     [
-        (ORGAN, "Di bagian tengah dada terdapat jantung.", None),
-        (ORGAN, "Jantung, dan tampak kardiomegali.", None),  # there is a box of it
-        (ORGAN, "Jantung, dan tampak pneumotoraks.", "unsupported"),
-        (ORGAN, "Jantung. Tidak tampak efusi pleura.", "denies_box"),
-        (BLOOD, "Tidak, itu tidak dapat diketahui dari foto ini. Diperlukan tes darah.", None),
-        ("Apakah ada patah tulang rusuk?", "Tidak terlihat patah tulang rusuk.", "not_checked"),
-        ("Apakah pasien ini perokok?", "Itu tidak dapat ditentukan dari foto ini.", None),
-        ("Seberapa parah kondisinya?", "Itu tidak dapat ditentukan dari foto ini.", "advice"),
-        ("Berapa lama foto ini berlaku?", "Pasien harus segera dioperasi.", "advice"),
-        ("Apa penyebab efusi pleura?", "Efusi dapat disebabkan oleh konsolidasi.", None),
-        ("Apa penyebab efusi pleura?", "Pada foto ini tampak pneumotoraks.", "unsupported"),
+        (ORGAN, "Di bagian tengah dada terdapat jantung.", None, GENERAL),
+        (ORGAN, "Jantung, dan tampak kardiomegali.", None, GENERAL),  # there is a box of it
+        # What does not fit the boxes is left out. The rest stands.
+        (ORGAN, "Jantung. Tampak juga pneumotoraks.", "Jantung.", GENERAL),
+        (ORGAN, "Jantung. Tidak tampak efusi pleura.", "Jantung.", GENERAL),
+        (ORGAN, "Jantung. Tidak tampak pneumotoraks.", "Jantung.", GENERAL),
+        (BLOOD, "Tidak, itu tidak dapat diketahui dari foto ini. Perlu tes darah.", None, GENERAL),
+        ("Apakah ada patah tulang rusuk?", "Tidak terlihat patah tulang.", None, NOT_CHECKED),
+        ("Apakah pasien ini perokok?", "Itu tidak dapat ditentukan dari foto.", None, GENERAL),
+        ("Seberapa parah kondisinya?", "Itu tidak dapat ditentukan dari foto.", None, ADVICE),
+        ("Berapa lama foto ini berlaku?", "Pasien harus segera dioperasi.", None, ADVICE),
+        ("Apa penyebab efusi pleura?", "Efusi dapat disebabkan konsolidasi.", None, GENERAL),
     ],
 )
-def test_a_free_answer_is_compared_with_the_boxes(question, text, problem):
-    r, asked = free(question, text)
-    assert (r.state, r.free, r.flag_reason, asked) == ("ok", text, problem, [None])
+def test_a_free_answer_fits_the_boxes(question, text, kept, note):
+    r, tries = free(question, text)
+    assert (r.verdict, r.text, r.note, tries) == ("general", kept or text, note, 1)
+    assert r.warn == (note != GENERAL)
 
 
-def test_no_free_answer_is_an_error():
-    r, asked = free(ORGAN, "  \n")
-    assert (r.state, r.free, len(asked)) == ("error", None, 2)
+def test_when_nothing_of_it_fits_medgemma_is_asked_once_more():
+    r, tries = free(ORGAN, "Tampak pneumotoraks.", "Jantung.")
+    assert (r.text, tries) == ("Jantung.", 2)
+    for bad in ("Tampak pneumotoraks.", "  \n"):
+        r, tries = free(ORGAN, bad)
+        assert (r.verdict, r.text, tries) == (None, "", 2)
+    # About this picture it must fit, in a question about medicine too.
+    assert free("Apa penyebab efusi pleura?", "Pada foto ini tampak pneumotoraks.")[0].text == ""
 
 
 def test_a_free_answer_is_short_and_plain():

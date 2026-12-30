@@ -345,8 +345,9 @@ export const flows = {
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     await page.getByLabel('Pertanyaan tentang foto ini').fill('Di mana efusi pleura?');
     await page.keyboard.press('Enter');
-    await page.waitForSelector('.flag');
-    check('the flag is in sight', await page.locator('.flag').isVisible());
+    await page.waitForSelector('.answer');
+    check('the verdict is in sight', await page.locator('.answer .status').isVisible());
+    check('and MedGemma, which says the other side, is not', !(await page.innerText('.answer')).includes('sisi kiri'), await page.innerText('.answer'));
     await shot(page, '15-answer');
     await stop();
   },
@@ -354,23 +355,22 @@ export const flows = {
   async 'the second opinion'({ open, file, check, shot }) {
     const { page, stop } = await open({ E2E_MODELS: '1' }, { width: 1920, height: 1000 });
     await load(page, file('rahasia_uji.dcm'));
-    const classes = page.getByRole('region', { name: 'Klasifikasi seluruh foto' });
-    await classes.locator('li').first().waitFor();
+    await page.waitForSelector('.note.possible');
     check('the boxes are untouched', (await page.locator('.row').count()) === 3 && !(await status(page)).includes('belum disimpan'));
-    check('said above the list', (await page.locator('.note.possible').innerText()).includes('Atelectasis'));
-    const first = await classes.locator('li').first().innerText();
-    check('the suspicion comes first, with what it is worth', first.startsWith('Atelectasis') && first.includes('27 dari 85'), first);
-    check('five of fourteen', (await classes.locator('li').count()) === 5);
+    const said = await page.locator('.note.possible').innerText();
+    check('said above the list, with what it is worth', said.includes('Mungkin ada Atelectasis') && said.includes('32 dari 100'), said);
     await shot(page, '19-classes');
-    await classes.getByRole('button', { name: 'Tampilkan semua 14 jenis' }).click();
-    check('all of them', (await classes.locator('li').count()) === 14);
-    check('nothing sticks out', await classes.evaluate((e) => e.scrollWidth <= e.clientWidth));
+    const chances = page.locator('details', { hasText: 'Peluang jenis temuan lain' });
+    check('the numbers are out of the way', !(await chances.locator('li').first().isVisible()));
+    await chances.locator('summary').click();
+    check('all kinds without a box, the suspicion first', (await chances.locator('li').count()) === 11 && (await chances.locator('li').first().innerText()).startsWith('Atelectasis'));
+    check('nothing sticks out', await chances.evaluate((e) => e.scrollWidth <= e.clientWidth));
     await shot(page, '19-classes-all');
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     await page.getByLabel('Pertanyaan tentang foto ini').fill('Apakah ada atelektasis?');
     await page.keyboard.press('Enter');
-    await page.waitForSelector('.flag');
-    check('"Mungkin ada"', (await page.innerText('.answer .status')) === 'Mungkin ada');
+    await page.waitForSelector('.answer');
+    check('"Mungkin ada"', (await page.innerText('.answer .status')).trim() === 'Mungkin ada' && (await page.locator('.status.warn').count()) === 1);
     await shot(page, '19-classes-answer');
     await stop();
   },
@@ -386,11 +386,11 @@ export const flows = {
       await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
       await page.keyboard.press('Enter');
       await page.locator('.answer', { hasText: question }).waitFor();
-      return [await page.innerText('.answer .status'), await page.innerText('.answer'), await page.locator('.flag').count()];
+      return [(await page.innerText('.answer .status')).trim(), await page.innerText('.answer'), await page.locator('.status.warn').count()];
     };
     for (const question of ['Organ apa yang ada di bagian tengah dada?', 'Apakah kelainan kadar lemak dalam darah dapat diketahui dari foto ini?']) {
       const [heading, text, flags] = await ask(question);
-      check(question, heading === 'Jawaban MedGemma' && text.includes('Di bagian tengah dada terdapat jantung.') && !text.includes('json') && text.includes('Bisa salah') && !flags, text);
+      check(question, heading === 'Jawaban AI' && text.includes('Di bagian tengah dada terdapat jantung.') && !text.includes('json') && text.includes('bisa salah') && !flags, text);
     }
     await shot(page, '20-ask-free');
     const [heading, text] = await ask('Apakah ada kelainan pada kedua parenchym?');
@@ -400,6 +400,58 @@ export const flows = {
     const [, , warned] = await ask('Apakah ada patah tulang rusuk?');
     check('a claim about the patient carries a warning', warned === 1);
     await shot(page, '20-ask-claim');
+    await stop();
+  },
+
+  async 'pointing to a box'({ open, file, check, shot }) {
+    const { page, stop } = await open({ E2E_MODELS: '1' });
+    await load(page, file('rahasia_uji.dcm'));
+    await page.waitForSelector('.row');
+    const colors = () => page.$$eval('.overlay .box[data-key]', (all) => all.map((g) => getComputedStyle(g.querySelector('.line')).stroke));
+    check('every kind has its own colour', new Set(await colors()).size === 3, (await colors()).join());
+    const marks = await page.$$eval('.row .mark', (all) => all.map((m) => getComputedStyle(m).backgroundColor));
+    check('the same in the list as on the film', marks.sort().join() === (await colors()).sort().join(), marks.join());
+
+    // From the list of findings.
+    await row(page, 'Nodule/Mass').click();
+    await page.locator('li.open').getByRole('button', { name: 'Tanyakan' }).click();
+    const chosen = page.locator('.boxes [aria-pressed=true]');
+    check('it is chosen, and the question field is ready', (await chosen.innerText()).includes('Nodule/Mass') && (await page.evaluate(() => document.activeElement.id)) === 'question');
+    await page.getByRole('button', { name: 'Jelaskan temuan ini.' }).click();
+    await page.keyboard.press('Tab');
+    await page.getByRole('button', { name: 'Tanyakan', exact: true }).click();
+    await page.waitForSelector('.answer');
+    let answer = await page.innerText('.answer');
+    check('the answer is about this box', answer.includes('Tentang kotak 3') && answer.includes('Kotak 3: Nodule/Mass (sisi kiri, zona atas). Batasnya tampak tegas.'), answer);
+    check('and says what the box is worth', answer.includes('46 dari 100 kasus'), answer);
+    await shot(page, '21-point');
+
+    // On the film: a click points, a drag moves the picture, and no box is changed by either.
+    const before = await drawn(page);
+    const middle = async (key) => {
+      const b = await page.locator(`.box[data-key=${key}] .line`).boundingBox();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const nodule = await middle('D3');
+    await page.mouse.click(nodule.x, nodule.y);
+    check('a click takes it back', (await chosen.count()) === 0);
+    const effusion = await middle('D1');
+    await page.mouse.click(effusion.x, effusion.y);
+    check('and points to another', (await chosen.innerText()).includes('Pleural effusion'));
+    await dragTo(page, effusion, { x: effusion.x + 40, y: effusion.y + 20 });
+    check('a drag does not', (await chosen.count()) === 1);
+    check('no box is changed', Object.entries(before).every(([key, box]) => near(box, before[key], 0.5)) && !(await status(page)).includes('belum disimpan'));
+
+    // By its number, and a number that is not there.
+    await page.getByLabel('Pertanyaan tentang foto ini').fill('Apa beda kotak 2 dengan kotak ini?');
+    await page.keyboard.press('Enter');
+    await page.locator('.answer', { hasText: 'kotak 2 dengan' }).waitFor();
+    answer = await page.innerText('.answer');
+    check('a number in the question points too', answer.includes('Tentang kotak 1 dan 2'), answer);
+    await shot(page, '21-point-two');
+    await page.getByLabel('Pertanyaan tentang foto ini').fill('Apa arti kotak 8?');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('text=Tidak ada kotak 8 pada foto ini.');
     await stop();
   },
 
@@ -415,9 +467,9 @@ export const flows = {
     check('boxes, classification and MedGemma are loaded', ready.detector && ready.classifier && ready.vlm, JSON.stringify(ready));
     let from = Date.now();
     await load(page, file('rahasia_uji.dcm'));
-    await page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan apa pun/ }).waitFor({ timeout: 90000 });
+    await page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan kelainan|Mungkin ada/ }).waitFor({ timeout: 90000 });
     console.log('       boxes after', since(from), 's, the first time');
-    await page.getByRole('region', { name: 'Klasifikasi seluruh foto' }).locator('li').first().waitFor({ timeout: 90000 });
+    await page.locator('details', { hasText: 'Peluang jenis temuan lain' }).waitFor({ timeout: 90000 });
     console.log('       with the classification after', since(from), 's');
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     for (const question of ['Apakah ada efusi pleura?', 'Apakah jantung membesar?']) {
@@ -440,14 +492,14 @@ export const flows = {
       await what();
       return ((Date.now() - start) / 1000).toFixed(1);
     };
-    const found = page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan apa pun/ });
+    const found = page.locator('.panel', { hasText: /Skor AI|AI tidak menemukan kelainan|Mungkin ada/ });
     await load(page, file('rahasia_uji.dcm'));
     console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, the first time');
-    const classes = page.getByRole('region', { name: 'Klasifikasi seluruh foto' });
-    console.log('       classification', await seconds(() => classes.locator('li').first().waitFor({ timeout: 90000 })), 's later, the first time');
-    check('five findings of the whole picture', (await classes.locator('li').count()) >= 5);
+    const classes = page.locator('details', { hasText: 'Peluang jenis temuan lain' });
+    console.log('       classification', await seconds(() => classes.waitFor({ timeout: 90000 })), 's later, the first time');
+    check('the other kinds', (await classes.locator('li').count()) >= 5);
     await shot(page, '70-real-findings');
-    const warned = await page.getByText('Model penanda belum dilatih').count();
+    const warned = await page.getByText('AI belum dilatih').count();
 
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     const questions = [
@@ -466,17 +518,39 @@ export const flows = {
       check(question, await page.locator('.answer .status').isVisible(), await page.innerText('.content'));
       await shot(page, `7${number + 1}-real-answer`);
     }
-    const warnedToo = await page.getByText('Model bahasa belum dilatih khusus').count();
+    // The AI may find nothing on a drawing, so the doctor's own box is asked about.
+    await page.getByRole('tab', { name: 'Temuan' }).click();
+    const had = await page.locator('.row').count();
+    await page.keyboard.press('n');
+    await dragTo(page, await place(page, [0.67, 0.23]), await place(page, [0.77, 0.32]));
+    await page.keyboard.type('nodul');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((n) => document.querySelectorAll('.row').length === n + 1, had);
+    const mine = Number(await row(page, 'Nodule/Mass').last().locator('.mark').innerText());
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Tanya jawab' }).click();
+    for (const [number, question] of [`Jelaskan kotak ${mine}.`, `Apakah kotak ${mine} benar nodul?`].entries()) {
+      await page.getByLabel('Pertanyaan tentang foto ini').fill(question);
+      await page.keyboard.press('Enter');
+      const answer = page.locator('.answer', { hasText: question });
+      console.log('       answer about a box after', await seconds(() => answer.waitFor({ timeout: 90000 })), 's');
+      const text = await answer.innerText();
+      console.log('       ', text.replace(/\s+/g, ' '));
+      check(question, text.includes(`Tentang kotak ${mine}`) && text.includes(`Kotak ${mine} (ditandai dokter): Nodule/Mass`), text);
+      check(number ? 'the AI does not confirm it' : 'it is explained', number ? text.includes('tidak bisa memastikan') : text.includes('Penjelasan AI bisa salah'), text);
+      await shot(page, `7${number + 7}-real-box`);
+    }
     await load(page, file('sintetis.png'));
+    await page.getByRole('button', { name: 'Buang perubahan' }).click();
     await page.getByRole('tab', { name: 'Temuan' }).click();
     await page.waitForFunction(() => document.querySelector('header p')?.innerText.startsWith('Foto PNG'));
     console.log('       boxes after', await seconds(() => found.waitFor({ timeout: 90000 })), 's, while MedGemma has the graphics card');
-    console.log('       classification', await seconds(() => classes.locator('li').first().waitFor({ timeout: 90000 })), 's later');
+    console.log('       classification', await seconds(() => classes.waitFor({ timeout: 90000 })), 's later');
     await page.getByRole('button', { name: 'Pengaturan' }).click();
     await shot(page, '74-real-settings');
-    const [boxes, , answers] = await page.locator('dialog dd').allInnerTexts();
+    await page.locator('dialog summary', { hasText: 'Untuk pengembang' }).click();
+    const [boxes] = await page.locator('dialog .versions dd').allInnerTexts();
     check('a warning about the boxes only when they need one', warned === (boxes.includes('untrained') ? 1 : 0), boxes);
-    check('and about the answers', warnedToo === (answers.includes('untrained') ? 1 : 0), answers);
     await stop();
   },
 
@@ -487,24 +561,25 @@ export const flows = {
     await page.getByRole('button', { name: 'Buka demo' }).click();
     await page.waitForSelector('.row');
     check('labelled', (await page.innerText('header')).includes('Demo: gambar dan temuan buatan'));
-    await page.waitForSelector('text=Mungkin ada, tanpa kotak: Atelectasis');
+    await page.locator('.note.possible', { hasText: 'Mungkin ada Atelectasis' }).waitFor();
     await shot(page, '17-demo');
     await page.getByRole('tab', { name: 'Tanya jawab' }).click();
     const answers = [
       ['Apakah ada efusi pleura?', 'Ditemukan'],
-      ['Apakah ada pembesaran jantung?', 'Ditemukan', 'Penjelasan MedGemma berlawanan'],
-      ['Apakah ada atelektasis?', 'Mungkin ada', 'AI tidak tahu lokasinya'],
-      ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Tidak ada kotak bukan berarti tidak ada kelainan'],
+      ['Apakah ada pembesaran jantung?', 'Ditemukan'],
+      ['Apakah ada atelektasis?', 'Mungkin ada', 'tidak bisa menunjukkan lokasinya'],
+      ['Apakah ada pneumotoraks?', 'Tidak bisa dinilai', 'Periksa sendiri fotonya'],
       ['Apakah ada fibrosis paru?', 'Tidak ditemukan'],
-      ['Organ apa yang ada di bagian tengah dada?', 'Jawaban MedGemma'],
-      ['Apakah ada patah tulang rusuk?', 'Jawaban MedGemma', 'di luar 14 jenis temuan'],
+      ['Organ apa yang ada di bagian tengah dada?', 'Jawaban AI'],
+      ['Apakah ada patah tulang rusuk?', 'Jawaban AI', 'periksa sendiri fotonya'],
     ];
     for (const [number, [question, heading, warning]] of answers.entries()) {
       await page.locator('.examples').getByRole('button', { name: question }).click();
       await page.getByRole('button', { name: 'Tanyakan' }).click();
       await page.locator('.answer', { hasText: question }).waitFor();
-      const flag = await page.locator('.flag').allInnerTexts();
-      check(question, (await page.innerText('.answer .status')) === heading && (warning ? flag.join().includes(warning) : !flag.length), flag.join());
+      const warns = (await page.locator('.status.warn').count()) === 1;
+      const text = await page.innerText('.answer');
+      check(question, (await page.innerText('.answer .status')).trim() === heading && warns === Boolean(warning) && text.includes(warning ?? ''), text);
       await shot(page, `18-demo-answer-${number + 1}`);
     }
     await load(page, file('kecil.jpg'));
@@ -575,7 +650,7 @@ export const flows = {
     await page.getByRole('button', { name: 'Letakkan kotak di tengah foto' }).click();
     await page.keyboard.type('efusi');
     await page.keyboard.press('Enter');
-    for (const [i, name] of ['Kotak asli AI', 'Tambah', 'Simpan draf', 'Pengaturan', 'Hapus', 'Buka'].entries()) {
+    for (const [i, name] of ['Temuan asli AI', 'Tambah', 'Simpan draf', 'Pengaturan', 'Hapus', 'Buka'].entries()) {
       await page.getByRole('button', { name, exact: true }).hover({ force: true });
       await settled(page);
       await shot(page, `30-tip-${i}`);

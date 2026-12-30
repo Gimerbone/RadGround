@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { checkAnalysis, checkClasses, checkDetector, parse, ServiceError, type ServiceClient } from './client';
-import { ErrorSchema, FILE_LIMIT, HealthSchema, PreparedSchema, PrioritiesSchema, ReviewSchema, StudySchema, type Priorities, type Review } from './contracts';
+import { ErrorSchema, FILE_LIMIT, HealthSchema, PreparedSchema, PrioritiesSchema, ReviewSchema, StudySchema, type Pointed, type Priorities, type Review } from './contracts';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost']);
 const SECOND = 1000;
@@ -55,12 +55,13 @@ export function createHttpClient(baseUrl: string, token: string): ServiceClient 
 
   const json = (response: Response): Promise<unknown> => response.json();
 
-  function form(file: Blob, question?: string): RequestInit {
+  function form(file: Blob, question?: string, about?: Pointed[]): RequestInit {
     if (file.size > FILE_LIMIT) throw new ServiceError('too_large');
     const body = new FormData();
     // A fixed name: file names often hold a patient's name or number.
     body.set('image', file, 'image');
     if (question !== undefined) body.set('question', question);
+    if (about?.length) body.set('about', JSON.stringify(about));
     return { method: 'POST', body };
   }
 
@@ -84,8 +85,8 @@ export function createHttpClient(baseUrl: string, token: string): ServiceClient 
 
     classify: async (file, signal) => checkClasses(await call('/classify', TIMEOUT.model, signal, form(file), json)),
 
-    analyze: async (file, question, study, signal) =>
-      checkAnalysis(await call('/analyze', TIMEOUT.model, signal, form(file, question), json), study),
+    analyze: async (file, question, about, study, signal) =>
+      checkAnalysis(await call('/analyze', TIMEOUT.model, signal, form(file, question, about), json), study),
 
     async saveReview(study, input, signal) {
       const review = parse(ReviewSchema, await put(`/reviews/${study.study_id}`, input, signal, ReviewSchema), '/reviews');

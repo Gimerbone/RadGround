@@ -79,6 +79,14 @@ The owner allowed adjustments and was away on 27 December 2026, so these were ma
 | 72 | Every free answer carries the line "Bisa salah", the amber warning only some | MedGemma's general knowledge has mistakes that no code can notice. If every answer were amber, nobody would look at the amber ones |
 | 73 | `/analyze` no longer repeats MedGemma's answer in `vlm` | It was the same text twice, and a free answer does not have that form |
 | 74 | Free questions carry a line of textbook anatomy | MedGemma put the lungs in the middle of the chest in half of the answers to the owner's own example. With the line it named the heart every time (`models.md`) |
+| 75 | **One answer, one heading, no model names** (owner, 30 December 2026). The service writes the finished text, the app adds nothing | "Ditentukan dari kotak AI" and "Penjelasan MedGemma" confused the owner, and a doctor does not need to know that there are three models. Versions stay in the settings, under "Untuk pengembang" |
+| 76 | Text and boxes that disagree are settled before the answer is shown. This replaces the plan's visible flag for that case | A flag leaves the doctor with two opinions and no way to choose. Sentences that do not fit are left out. The amber heading stays for what is uncertain: "Mungkin ada", "Tidak bisa dinilai", advice, and claims nobody checked |
+| 77 | What only MedGemma notices is not passed on, not even as "Mungkin ada" | On 197 validation pictures without a box it named a finding 16 times, and two radiologists agreed once (`models.md`) |
+| 78 | "Tidak bisa dinilai" stays as a fourth heading | The owner wants found, possible or not found. But the AI missed every pneumothorax in the test, so "tidak ditemukan" would be false comfort. See 65 |
+| 79 | Every kind of finding has its own colour, the same on the film and in all lists (owner). Number and name always stand with a box | Fourteen colours cannot all be told apart, and red and green are alike to some people. The colours were searched so that findings that occur together differ most. Amber is left to warnings |
+| 80 | A question can point to boxes: by a click on the film or in the list, or by "kotak 2" in the text (owner) | The app sends the boxes as they are on the screen, so the doctor's own boxes work too. Code writes what a box is and what such boxes were worth. MedGemma adds the explanation, hears only of the boxes in question, and may not drift to others |
+| 81 | The classifier's numbers are folded away and list only findings without a box | For findings with a box they were a second number for the same thing |
+| 82 | MedGemma is not asked whether a box is right | It says yes to every box, also to wrong ones (`models.md`). The app says how often such boxes were right instead |
 
 ## Owner's answers
 

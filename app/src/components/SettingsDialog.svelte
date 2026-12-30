@@ -36,11 +36,9 @@
       <p>{SERVICE[ws.service.kind]}. Foto dan tinjauan tidak pernah dikirim keluar.</p>
       <dl>
         <dt>Temuan otomatis</dt>
-        <dd>{versionText(ws.models.detector)}</dd>
-        <dt>Klasifikasi</dt>
-        <dd>{versionText(ws.models.classifier)}</dd>
+        <dd>{ws.models.detector ? 'Tersedia' : 'Belum tersedia'}</dd>
         <dt>Tanya jawab</dt>
-        <dd>{versionText(ws.models.vlm)}</dd>
+        <dd>{ws.models.vlm ? 'Tersedia' : 'Belum tersedia'}</dd>
       </dl>
       <button type="button" disabled={ws.service.kind === 'starting'} onclick={onrestart}>Jalankan ulang layanan</button>
     </section>
@@ -75,6 +73,14 @@
 
     <details>
       <summary>Untuk pengembang</summary>
+      <dl class="versions">
+        <dt>Penanda</dt>
+        <dd>{versionText(ws.models.detector)}</dd>
+        <dt>Klasifikasi</dt>
+        <dd>{versionText(ws.models.classifier)}</dd>
+        <dt>Bahasa</dt>
+        <dd>{versionText(ws.models.vlm)}</dd>
+      </dl>
       <form onsubmit={connect}>
         <p>Sambungkan ke layanan yang dijalankan sendiri. Hanya alamat di komputer ini.</p>
         <label>Alamat <input type="text" spellcheck="false" autocomplete="off" bind:value={address} /></label>

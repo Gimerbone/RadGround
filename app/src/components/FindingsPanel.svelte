@@ -4,12 +4,13 @@
   import { NOTE_LIMIT } from '../lib/contracts';
   import { placeBox } from '../lib/edit';
   import { patientSide, zone, type Box } from '../lib/geometry';
-  import { aiFindingOf, originOf, removedFrom, type DoctorFinding, type Origin } from '../lib/review';
-  import { isUntrained, ORIGIN_TEXT, placeText, scoreText } from '../lib/text';
+  import { aiFindingOf, numberOf, originOf, removedFrom, type DoctorFinding, type Origin } from '../lib/review';
+  import { isUntrained, ORIGIN_TEXT, placeText, scoreText, worthText } from '../lib/text';
   import type { Workspace } from '../lib/workspace.svelte';
   import ClassPanel from './ClassPanel.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import LabelPicker from './LabelPicker.svelte';
+  import Mark from './Mark.svelte';
   import ProblemNote from './ProblemNote.svelte';
   import TrialNote from './TrialNote.svelte';
 
@@ -19,9 +20,10 @@
     onadd: () => void;
     onaddmiddle: () => void;
     onreveal: (box: Box) => void;
+    onask: (finding: DoctorFinding) => void;
     onrestart: () => void;
   }
-  let { ws, drawing, onadd, onaddmiddle, onreveal, onrestart }: Props = $props();
+  let { ws, drawing, onadd, onaddmiddle, onreveal, onask, onrestart }: Props = $props();
 
   const study = $derived(ws.current!.study);
   const rows = $derived(
@@ -90,16 +92,23 @@
         <button type="button" onclick={ws.acceptOffer}>Tambahkan ke daftar</button>
       </div>
     {:else}
-      <span>AI tidak menemukan apa pun pada foto ini.</span>
+      <span>AI tidak menemukan kelainan pada foto ini.</span>
     {/if}
   </div>
-{:else if ws.detect === 'done' && ws.ai?.findings.length === 0}
-  <p class="note"><Icon name="ai" /><span>AI tidak menemukan apa pun. Ini tidak berarti foto normal.</span></p>
+{:else if ws.classify === 'running'}
+  <!-- Until then "nothing found" would be too early. -->
+  <div class="note" role="status"><Icon name="ai" /><span>AI masih memeriksa kemungkinan temuan lain.</span></div>
+  <progress aria-label="AI masih memeriksa foto"></progress>
+{:else if ws.detect === 'done' && ws.ai?.findings.length === 0 && !possible.length}
+  <p class="note"><Icon name="ai" /><span>AI tidak menemukan kelainan. Ini tidak berarti foto normal.</span></p>
 {/if}
 
-{#if possible.length}
-  <p class="note possible"><Icon name="ai" /><span>Mungkin ada, tanpa kotak: <b>{possible.join(', ')}</b>. Lihat klasifikasi di bawah daftar.</span></p>
-{/if}
+{#each possible as hint (hint.label)}
+  <p class="note possible">
+    <Icon name="warn" />
+    <span><b>Mungkin ada {hint.label}</b>, tetapi AI tidak bisa menunjukkan lokasinya. {worthText(hint)} Periksa sendiri fotonya.</span>
+  </p>
+{/each}
 
 <section aria-label="Daftar temuan">
   <div class="title">
@@ -141,7 +150,7 @@
           onblur={() => (ws.hovered = null)}
           onclick={() => choose(finding)}
         >
-          <span class="number">{finding.id.slice(1)}</span>
+          <Mark label={finding.label} number={numberOf(finding.id)} />
           <span class="name">{finding.label}</span>
           {#if origin === 'ai' && source}<span class="score">Skor AI {scoreText(source.score)}</span>{/if}
           <span class="place">{placeText(place)}</span>
@@ -190,6 +199,9 @@
               </p>
             {/if}
             <div class="actions">
+              {#if ws.canAsk}
+                <button type="button" onclick={() => onask(finding)}><Icon name="ask" size={16} /> Tanyakan</button>
+              {/if}
               {#if origin === 'ai_edited'}
                 <button type="button" onclick={() => ws.revert(finding.id)}>Kembalikan ke versi AI</button>
               {/if}
@@ -262,6 +274,9 @@
     font-weight: 600;
     color: var(--text);
   }
+  .possible > :global(svg) {
+    color: var(--warn);
+  }
   progress {
     margin-bottom: 2px;
   }
@@ -298,10 +313,6 @@
   }
   .row:focus-visible {
     outline-offset: -2px;
-  }
-  .number {
-    font: 600 14px/1.5 var(--mark);
-    color: var(--accent);
   }
   .name {
     font-weight: 600;
